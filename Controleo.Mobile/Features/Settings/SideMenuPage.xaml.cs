@@ -6,7 +6,12 @@ public enum SideMenuDestination
     Budgets,
     PaymentMethods,
     MovementTypes,
-    Recurring
+    Recurring,
+    Reports,
+    Obligations,
+    SmartScore,
+    Goals,
+    MoneyCoach
 }
 
 public partial class SideMenuPage : ContentPage
@@ -38,6 +43,21 @@ public partial class SideMenuPage : ContentPage
 
     private void OnRecurringTapped(object? sender, TappedEventArgs e)
         => DestinationSelected?.Invoke(this, SideMenuDestination.Recurring);
+
+    private void OnReportsTapped(object? sender, TappedEventArgs e)
+        => DestinationSelected?.Invoke(this, SideMenuDestination.Reports);
+
+    private void OnObligationsTapped(object? sender, TappedEventArgs e)
+        => DestinationSelected?.Invoke(this, SideMenuDestination.Obligations);
+
+    private void OnSmartScoreTapped(object? sender, TappedEventArgs e)
+        => DestinationSelected?.Invoke(this, SideMenuDestination.SmartScore);
+
+    private void OnGoalsTapped(object? sender, TappedEventArgs e)
+        => DestinationSelected?.Invoke(this, SideMenuDestination.Goals);
+
+    private void OnMoneyCoachTapped(object? sender, TappedEventArgs e)
+        => DestinationSelected?.Invoke(this, SideMenuDestination.MoneyCoach);
 
     private async void OnConfigurationTapped(object? sender, TappedEventArgs e)
     {

@@ -15,7 +15,12 @@
 
 .brand-card {
   border-radius: 24px;
-  background: var(--primary);
+  background:
+    radial-gradient(circle at 12% 24%, #e8c675 2px, transparent 3px),
+    radial-gradient(circle at 88% 68%, #e8c675 2px, transparent 3px),
+    radial-gradient(circle at 18% 76%, #fff9 1px, transparent 2px),
+    radial-gradient(circle at 80% 18%, #fff9 1px, transparent 2px),
+    linear-gradient(125deg, #133d30, #265e48);
   color: #FFFFFF;
   padding: 1.35rem 1.1rem;
   text-align: center;

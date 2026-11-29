@@ -1,0 +1,89 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [dev, main]
+  workflow_call:
+    inputs:
+      upload-artifacts:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Publish API
+        run: dotnet publish Controleo.Backend/Controleo.Api/Controleo.Api.csproj --configuration Release --output artifacts/api
+      - name: Verify Functions package
+        shell: bash
+        run: |
+          test -s artifacts/api/host.json
+          test -s artifacts/api/functions.metadata
+          test -s artifacts/api/worker.config.json
+          test -s artifacts/api/Controleo.Api.dll
+          test ! -f artifacts/api/local.settings.json
+          test ! -f artifacts/api/appsettings.Development.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: inputs.upload-artifacts == true
+        with:
+          name: api-${{ github.sha }}
+          path: artifacts/api/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+  frontend:
+    name: Frontend
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: Controleo.Web
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: Controleo.Web/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - name: Angular tests
+        run: npm test -- --watch=false --browsers=ChromeHeadless
+      - name: Production build
+        run: npm run build -- --configuration production
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: inputs.upload-artifacts == true
+        with:
+          name: web-${{ github.sha }}
+          path: Controleo.Web/dist/controleo.web/browser/
+          if-no-files-found: error
+          retention-days: 7
+
+  required:
+    name: Required checks
+    if: always()
+    needs: [backend, frontend]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Require all validations
+        env:
+          BACKEND_RESULT: ${{ needs.backend.result }}
+          FRONTEND_RESULT: ${{ needs.frontend.result }}
+        run: |
+          test "$BACKEND_RESULT" = success
+          test "$FRONTEND_RESULT" = success
