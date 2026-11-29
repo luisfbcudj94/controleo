@@ -22,7 +22,7 @@ if (-not $token) { $token = $env:GITHUB_TOKEN }
 if (-not $token) {
     $env:GIT_TERMINAL_PROMPT = '0'
     $env:GCM_INTERACTIVE = 'Never'
-    $credential = "protocol=https`nhost=github.com`n`n" | git credential fill
+    $credential = "url=https://github.com/$Repository.git`n`n" | git credential fill
     if ($LASTEXITCODE -ne 0) { throw 'Sign in to GitHub with Git Credential Manager, or set GH_TOKEN.' }
     $line = $credential | Where-Object { $_ -like 'password=*' } | Select-Object -First 1
     if ($line) { $token = $line.Substring(9) }
