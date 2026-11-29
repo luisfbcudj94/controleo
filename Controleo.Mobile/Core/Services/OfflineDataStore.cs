@@ -382,8 +382,22 @@ public sealed class OfflineDataStore : IOfflineDataStore
             .ToListAsync();
 
         return rows
-            .Select(item => new OfflineMutation(item.Id, item.MutationType, item.PayloadJson, item.ScopeKey, item.RetryCount))
+            .Select(item => new OfflineMutation(item.Id, item.MutationType, item.PayloadJson, item.ScopeKey, item.RetryCount, item.FailureReason))
             .ToArray();
+    }
+
+    public async Task FlagMutationAsync(long id, string reason, CancellationToken cancellationToken)
+    {
+        var connection = await GetConnectionAsync(cancellationToken);
+        await connection.ExecuteAsync("UPDATE offline_mutations SET FailureReason = ? WHERE Id = ?", reason, id);
+    }
+
+    public async Task<bool> ReviseMutationAsync(string userId, OfflineMutation mutation, string json, CancellationToken cancellationToken)
+    {
+        var connection = await GetConnectionAsync(cancellationToken);
+        return await connection.ExecuteAsync(
+            "UPDATE offline_mutations SET PayloadJson = ?, RetryCount = 0, FailureReason = NULL WHERE Id = ? AND UserId = ? AND PayloadJson = ? AND FailureReason IS NOT NULL",
+            json, mutation.Id, NormalizeUserId(userId), mutation.PayloadJson) == 1;
     }
 
     public async Task MarkMutationSucceededAsync(long mutationId, CancellationToken cancellationToken = default)
@@ -743,6 +757,8 @@ public sealed class OfflineDataStore : IOfflineDataStore
         public string PayloadJson { get; set; } = string.Empty;
 
         public int RetryCount { get; set; }
+
+        public string? FailureReason { get; set; }
 
         public string CreatedAt { get; set; } = string.Empty;
     }

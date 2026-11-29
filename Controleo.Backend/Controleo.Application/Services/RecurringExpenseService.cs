@@ -15,10 +15,13 @@ public sealed class RecurringExpenseService(IRecurringExpenseRepository repo, IC
         if (r.DayOfMonth is < 1 or > 31) return new OperationResult(false, "El día debe estar entre 1 y 31.");
         var sm = ResolveMonth(r.StartMonth, r.StartDate);
         if (sm is null) return new OperationResult(false, "El mes de inicio es inválido.");
+        var end = ResolveMonth(r.EndMonth, r.EndDate);
+        if ((!string.IsNullOrWhiteSpace(r.EndMonth) || !string.IsNullOrWhiteSpace(r.EndDate)) && (end is null || string.CompareOrdinal(end, sm) < 0))
+            return new OperationResult(false, "Revisa el mes de fin.");
         var c = await catalogRepo.GetCatalogsAsync(userId, ct);
         if (!c.MovementTypes.Any(m => string.Equals(m.Trim(), r.MovementType.Trim(), StringComparison.OrdinalIgnoreCase))) return new OperationResult(false, "Tipo de movimiento no permitido.");
         if (!c.PaymentMethods.Any(m => string.Equals(m.Trim(), r.PaymentMethod.Trim(), StringComparison.OrdinalIgnoreCase))) return new OperationResult(false, "Medio de pago no permitido.");
-        var result = await repo.UpsertRecurringExpenseAsync(userId, id, r.Description, r.Amount, r.MovementType, r.PaymentMethod, r.DayOfMonth, sm, r.IsActive, ct);
+        var result = await repo.UpsertRecurringExpenseAsync(userId, id, r.Description, r.Amount, r.MovementType, r.PaymentMethod, r.DayOfMonth, sm, end, r.IsActive, ct);
         if (!result.IsSuccess) return result;
 
         try

@@ -65,10 +65,12 @@ public sealed class CosmosSavingsGoalRepository(CosmosContainerProvider p) : ISa
     {
         try
         {
+            string etag;
             GoalDocument doc;
             try
             {
                 var resp = await p.Goals.ReadItemAsync<GoalDocument>(goalId, new PartitionKey(userId), cancellationToken: ct);
+                etag = resp.ETag;
                 doc = resp.Resource;
             }
             catch (CosmosException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
@@ -76,7 +78,7 @@ public sealed class CosmosSavingsGoalRepository(CosmosContainerProvider p) : ISa
                 return new OperationResult(false, "Meta no encontrada.");
             }
 
-            if (doc.UserId != userId) return new OperationResult(false, "Meta no encontrada.");
+            if (doc.DocType != "goal" || doc.UserId != userId) return new OperationResult(false, "Meta no encontrada.");
 
             doc.Name = name.Trim();
             doc.Icon = icon.Trim();
@@ -85,7 +87,7 @@ public sealed class CosmosSavingsGoalRepository(CosmosContainerProvider p) : ISa
             doc.Priority = priority.Trim();
             doc.Status = status.Trim();
             doc.UpdatedAt = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture);
-            await p.Goals.ReplaceItemAsync(doc, goalId, new PartitionKey(userId), cancellationToken: ct);
+            await p.Goals.ReplaceItemAsync(doc, goalId, new PartitionKey(userId), new ItemRequestOptions { IfMatchEtag = etag }, ct);
             return new OperationResult(true, "Meta actualizada.");
         }
         catch (Exception ex) { return new OperationResult(false, $"Error: {ex.Message}"); }
@@ -145,10 +147,6 @@ public sealed class CosmosSavingsGoalRepository(CosmosContainerProvider p) : ISa
     {
         try
         {
-            // Verify goal exists
-            var goal = await GetGoalByIdAsync(userId, goalId, ct);
-            if (goal is null) return new OperationResult(false, "Meta no encontrada.");
-
             var now = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture);
             var doc = new ContributionDocument
             {
@@ -161,13 +159,7 @@ public sealed class CosmosSavingsGoalRepository(CosmosContainerProvider p) : ISa
                 Note = note?.Trim(),
                 CreatedAt = now
             };
-            await p.Goals.CreateItemAsync(doc, new PartitionKey(userId), cancellationToken: ct);
-
-            // Update goal's current amount
-            var newAmount = goal.CurrentAmount + amount;
-            await UpdateGoalCurrentAmountAsync(userId, goalId, newAmount, ct);
-
-            return new OperationResult(true, "Aporte registrado.");
+            return await CommitContributionAsync(userId, goalId, doc, true, ct);
         }
         catch (Exception ex) { return new OperationResult(false, $"Error: {ex.Message}"); }
     }
@@ -191,48 +183,30 @@ public sealed class CosmosSavingsGoalRepository(CosmosContainerProvider p) : ISa
             if (contributionDoc.UserId != userId || contributionDoc.GoalId != goalId)
                 return new OperationResult(false, "Aporte no encontrado.");
 
-            await p.Goals.DeleteItemAsync<ContributionDocument>(contributionId, new PartitionKey(userId), cancellationToken: ct);
-
-            // Update goal's current amount
-            var goal = await GetGoalByIdAsync(userId, goalId, ct);
-            if (goal is not null)
-            {
-                var newAmount = Math.Max(0, goal.CurrentAmount - contributionDoc.Amount);
-                await UpdateGoalCurrentAmountAsync(userId, goalId, newAmount, ct);
-            }
-
-            return new OperationResult(true, "Aporte eliminado.");
+            return await CommitContributionAsync(userId, goalId, contributionDoc, false, ct);
         }
         catch (Exception ex) { return new OperationResult(false, $"Error: {ex.Message}"); }
     }
 
-    public async Task<OperationResult> UpdateGoalCurrentAmountAsync(string userId, string goalId, decimal newCurrentAmount, CancellationToken ct)
+    private async Task<OperationResult> CommitContributionAsync(string userId, string goalId, ContributionDocument contribution, bool add, CancellationToken ct)
     {
-        try
+        var partition = new PartitionKey(userId);
+        for (var attempt = 0; attempt < 4; attempt++)
         {
-            GoalDocument doc;
-            try
-            {
-                var resp = await p.Goals.ReadItemAsync<GoalDocument>(goalId, new PartitionKey(userId), cancellationToken: ct);
-                doc = resp.Resource;
-            }
-            catch (CosmosException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
-            {
-                return new OperationResult(false, "Meta no encontrada.");
-            }
-
-            doc.CurrentAmount = newCurrentAmount;
-            doc.UpdatedAt = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture);
-
-            if (newCurrentAmount >= doc.TargetAmount && doc.Status == "Active")
-            {
-                doc.Status = "Completed";
-            }
-
-            await p.Goals.ReplaceItemAsync(doc, goalId, new PartitionKey(userId), cancellationToken: ct);
-            return new OperationResult(true, "Monto actualizado.");
+            var snapshot = await p.Goals.ReadItemAsync<GoalDocument>(goalId, partition, cancellationToken: ct);
+            var goal = snapshot.Resource;
+            if (goal.DocType != "goal" || goal.UserId != userId) return new OperationResult(false, "Meta no encontrada.");
+            goal.ApplyContribution(add ? contribution.Amount : -contribution.Amount);
+            goal.UpdatedAt = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture);
+            var batch = p.Goals.CreateTransactionalBatch(partition);
+            if (add) batch.CreateItem(contribution);
+            else batch.DeleteItem(contribution.Id);
+            batch.ReplaceItem(goalId, goal, new TransactionalBatchItemRequestOptions { IfMatchEtag = snapshot.ETag });
+            using var result = await batch.ExecuteAsync(ct);
+            if (result.IsSuccessStatusCode) return new OperationResult(true, add ? "Aporte registrado." : "Aporte eliminado.");
+            if (!result.Any(item => item.StatusCode == HttpStatusCode.PreconditionFailed)) break;
         }
-        catch (Exception ex) { return new OperationResult(false, $"Error: {ex.Message}"); }
+        return new OperationResult(false, "No se pudo actualizar la meta. Recarga e intenta de nuevo.");
     }
 
     private static SavingsGoal MapToEntity(GoalDocument d) => new(
@@ -252,6 +226,13 @@ public sealed class CosmosSavingsGoalRepository(CosmosContainerProvider p) : ISa
 
 internal sealed class GoalDocument
 {
+    internal void ApplyContribution(decimal change)
+    {
+        CurrentAmount = Math.Max(0m, CurrentAmount + change);
+        if (Status == "Active" && CurrentAmount >= TargetAmount) Status = "Completed";
+        else if (Status == "Completed" && CurrentAmount < TargetAmount) Status = "Active";
+    }
+
     public string Id { get; set; } = "";
     public string UserId { get; set; } = "";
     public string DocType { get; set; } = "goal";

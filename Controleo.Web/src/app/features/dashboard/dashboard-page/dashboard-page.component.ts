@@ -3,7 +3,7 @@ import { CommonModule } from '@angular/common';
 import { ApiService } from '../../../core/services/api.service';
 import { DashboardCategoryItem, DashboardPaymentMethodItem, ExpenseItem, MovementTypeConfig, PaymentMethodConfig } from '../../../core/models/api.models';
 import { firstMonthOfAvailable, monthKeyFromDate, monthLabel } from '../../../core/utils/month.utils';
-import { forkJoin } from 'rxjs';
+import { forkJoin, catchError, of } from 'rxjs';
 import { resolveMovementColor, resolveMovementIcon, resolvePaymentIcon, stableCatalogIndex } from '../../../core/utils/catalog-visual.utils';
 import { SelectorModalComponent } from '../../../shared/ui/selector-modal/selector-modal.component';
 
@@ -460,14 +460,30 @@ export class DashboardPageComponent {
     });
   }
 
+  previousTotal: number | null = null;
+  largestChange = '';
   private loadData(): void {
+    const selected = this.selectedMonth;
+    const [year, month] = selected.split('-').map(Number);
+    const previous = monthKeyFromDate(new Date(year, month - 2, 1));
+    this.previousTotal = null;
+    this.largestChange = '';
     this.loading = true;
 
     forkJoin({
+      previousRows: this.api.getDashboardByCategory(previous).pipe(catchError(() => of(null))),
       categories: this.api.getDashboardByCategory(this.selectedMonth),
       payments: this.api.getDashboardByPaymentMethod(this.selectedMonth)
     }).subscribe({
-      next: ({ categories, payments }) => {
+      next: ({ categories, payments, previousRows }) => {
+        if (this.selectedMonth !== selected) return;
+        if (previousRows && this.months.includes(previous)) {
+          this.previousTotal = previousRows.reduce((sum, row) => sum + row.expenseTotal, 0);
+          const differences = new Map(previousRows.map(row => [row.movementType, -row.expenseTotal]));
+          for (const row of categories) differences.set(row.movementType, (differences.get(row.movementType) ?? 0) + row.expenseTotal);
+          const largest = [...differences].sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))[0];
+          if (largest && largest[1]) this.largestChange = largest[0] + ': ' + largest[1].toLocaleString('es-CO', { style: 'currency', currency: 'COP', signDisplay: 'always', maximumFractionDigits: 0 });
+        }
         this.categoryRows = categories;
         this.paymentRows = payments;
         this.normalizeDistributionPageNumber();

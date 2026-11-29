@@ -61,6 +61,8 @@ public sealed class CosmosObligationRepository(CosmosContainerProvider p) : IObl
                     .WithParameter("@docType", ObligationDocType),
                 ct)).FirstOrDefault();
 
+            if (!string.IsNullOrWhiteSpace(id) && existing is null) return new OperationResult(false, "No existe.");
+
             var doc = new ObligationDocument
             {
                 Id = docId,

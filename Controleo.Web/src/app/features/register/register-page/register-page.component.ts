@@ -4,7 +4,7 @@ import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { finalize } from 'rxjs';
 import { ApiService } from '../../../core/services/api.service';
 import { NotificationService } from '../../../core/services/notification.service';
-import { MovementTypeConfig, PaymentMethodConfig } from '../../../core/models/api.models';
+import { ExpenseEntryRequest, MovementTypeConfig, PaymentMethodConfig } from '../../../core/models/api.models';
 import { SelectorModalComponent, SelectorOptionItem } from '../../../shared/ui/selector-modal/selector-modal.component';
 import { CustomDateInputComponent } from '../../../shared/ui/custom-date-input/custom-date-input.component';
 import {
@@ -32,6 +32,25 @@ export class RegisterPageComponent {
   selectorValue = '';
   selectorContext: 'movementType' | 'paymentMethod' | null = null;
 
+  recentCategories: string[] = [];
+  recentPayments: string[] = [];
+  editingId = '';
+  lastSaved?: { id: string; value: ExpenseEntryRequest };
+
+  get missingField(): string {
+    if (this.form.controls.amount.invalid) return 'Introduce un monto mayor que cero.';
+    if (!this.form.controls.description.value.trim()) return 'Escribe una descripción.';
+    if (!this.form.controls.movementType.value) return 'Elige una categoría.';
+    if (!this.form.controls.paymentMethod.value) return 'Elige un medio de pago.';
+    return 'Revisa la fecha y los datos del gasto.';
+  }
+
+  editLast(): void {
+    if (!this.lastSaved) return;
+    this.editingId = this.lastSaved.id;
+    this.form.patchValue(this.lastSaved.value);
+  }
+
   readonly form;
 
   constructor(
@@ -42,7 +61,7 @@ export class RegisterPageComponent {
     this.form = this.fb.nonNullable.group({
       date: [new Date().toISOString().slice(0, 10), Validators.required],
       description: ['', [Validators.required, Validators.maxLength(120)]],
-      amount: [0, [Validators.required]],
+      amount: [0, [Validators.required, Validators.min(0.01)]],
       movementType: ['', Validators.required],
       paymentMethod: ['', Validators.required]
     });
@@ -165,19 +184,22 @@ export class RegisterPageComponent {
       return;
     }
 
+    if (!value.description.trim()) {
+      this.notify.warning('Escribe una descripción.');
+      return;
+    }
     this.isSaving = true;
 
-    this.api
-      .saveExpense({
-        date: value.date,
-        description: value.description.trim(),
-        amount: parsedAmount,
-        movementType: value.movementType,
-        paymentMethod: value.paymentMethod
-      })
-      .pipe(finalize(() => (this.isSaving = false)))
+    const request = { ...value, description: value.description.trim(), amount: parsedAmount };
+    const id = this.editingId;
+    const operation = id ? this.api.updateExpense(id, request) : this.api.saveExpense(request);
+    operation.pipe(finalize(() => (this.isSaving = false)))
       .subscribe({
-        next: () => {
+        next: result => {
+          if (!result.isSuccess) { this.notify.error(result.message); return; }
+          const savedId = id || ('expenseId' in result && typeof result.expenseId === 'string' ? result.expenseId : '');
+          this.lastSaved = savedId ? { id: savedId, value: request } : undefined;
+          this.editingId = '';
           this.notify.success('Gasto guardado correctamente.');
           this.form.patchValue({ description: '', amount: 0 });
         },
@@ -194,6 +216,12 @@ export class RegisterPageComponent {
         this.paymentMethods = catalog.paymentMethods;
         this.movementTypeConfigs = catalog.movementTypeConfigs ?? [];
         this.paymentMethodConfigs = catalog.paymentMethodConfigs ?? [];
+        this.api.getExpensesPage(this.form.controls.date.value.slice(0, 7), 1, 10).subscribe({
+          next: page => {
+            this.recentCategories = [...new Set(page.items.map(e => e.movementType))].filter(n => catalog.movementTypes.includes(n)).slice(0, 3);
+            this.recentPayments = [...new Set(page.items.map(e => e.paymentMethod))].filter(n => catalog.paymentMethods.includes(n)).slice(0, 3);
+          }, error: () => {}
+        });
         this.form.patchValue({
           movementType: catalog.movementTypes[0] ?? '',
           paymentMethod: catalog.paymentMethods[0] ?? ''
