@@ -1,3 +1,4 @@
+import { ModalDialogDirective } from '../../../shared/ui/modal-dialog.directive';
 import { Component } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
@@ -18,11 +19,12 @@ interface BudgetViewItem {
 
 @Component({
   selector: 'app-budgets-page',
-  imports: [CommonModule, ReactiveFormsModule, ConfirmModalComponent],
+  imports: [ModalDialogDirective, CommonModule, ReactiveFormsModule, ConfirmModalComponent],
   templateUrl: './budgets-page.component.html',
   styleUrl: './budgets-page.component.scss'
 })
 export class BudgetsPageComponent {
+  catalogState: 'loading' | 'ready' | 'error' = 'loading';
   movementTypes: string[] = [];
   movementTypeConfigs: MovementTypeConfig[] = [];
   budgets: BudgetItem[] = [];
@@ -133,15 +135,21 @@ export class BudgetsPageComponent {
   }
 
   private loadData(): void {
+    this.loadCatalog();
+    this.refreshBudgets();
+  }
+
+  loadCatalog(): void {
+    this.catalogState = 'loading';
     this.api.getCatalogs().subscribe({
       next: (catalog) => {
+        this.catalogState = 'ready';
         this.movementTypes = catalog.movementTypes;
         this.movementTypeConfigs = catalog.movementTypeConfigs ?? [];
         this.buildItems();
-      }
+      },
+      error: () => { this.catalogState = 'error'; }
     });
-
-    this.refreshBudgets();
   }
 
   private refreshBudgets(): void {

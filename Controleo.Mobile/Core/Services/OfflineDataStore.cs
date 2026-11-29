@@ -2,12 +2,11 @@ using System.Globalization;
 using System.Text.Json;
 using Controleo.Mobile.Core.Interfaces;
 using Controleo.Mobile.Core.Models;
-using Microsoft.Maui.Storage;
 using SQLite;
 
 namespace Controleo.Mobile.Core.Services;
 
-public sealed class OfflineDataStore : IOfflineDataStore
+public sealed class OfflineDataStore(string dataDirectory) : IOfflineDataStore, IAsyncDisposable
 {
     private const string DatabaseFileName = "controleo.offline.db3";
     private const string GlobalScope = "global";
@@ -39,7 +38,7 @@ public sealed class OfflineDataStore : IOfflineDataStore
                 return;
             }
 
-            var dbPath = Path.Combine(FileSystem.AppDataDirectory, DatabaseFileName);
+            var dbPath = Path.Combine(dataDirectory, DatabaseFileName);
             _connection = new SQLiteAsyncConnection(
                 dbPath,
                 SQLiteOpenFlags.ReadWrite | SQLiteOpenFlags.Create | SQLiteOpenFlags.FullMutex);
@@ -364,7 +363,7 @@ public sealed class OfflineDataStore : IOfflineDataStore
         return mutation.Id;
     }
 
-    public async Task<IReadOnlyList<OfflineMutation>> GetPendingMutationsAsync(string userId, int take, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<OfflineMutation>> GetPendingMutationsAsync(string userId, int take, CancellationToken cancellationToken = default, long afterId = 0, bool rejectedOnly = false)
     {
         var normalizedUserId = NormalizeUserId(userId);
         if (string.IsNullOrWhiteSpace(normalizedUserId))
@@ -375,9 +374,9 @@ public sealed class OfflineDataStore : IOfflineDataStore
         var connection = await GetConnectionAsync(cancellationToken);
         var safeTake = Math.Clamp(take, 1, 200);
 
-        var rows = await connection.Table<MutationEntity>()
-            .Where(item => item.UserId == normalizedUserId)
-            .OrderBy(item => item.Id)
+        var query = connection.Table<MutationEntity>().Where(item => item.UserId == normalizedUserId && item.Id > afterId);
+        if (rejectedOnly) query = query.Where(item => item.FailureReason != null);
+        var rows = await query.OrderBy(item => item.Id)
             .Take(safeTake)
             .ToListAsync();
 
@@ -644,6 +643,12 @@ public sealed class OfflineDataStore : IOfflineDataStore
     {
         await InitializeAsync(cancellationToken);
         return _connection ?? throw new InvalidOperationException("Offline database is not initialized.");
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_connection is not null) await _connection.CloseAsync();
+        _initLock.Dispose();
     }
 
     private static IReadOnlyList<ExpenseItem> NormalizeExpenses(IEnumerable<ExpenseItem> expenses)

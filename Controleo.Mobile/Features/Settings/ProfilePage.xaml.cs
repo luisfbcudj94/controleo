@@ -61,7 +61,7 @@ public partial class ProfilePage : ContentPage
     private async Task RefreshPendingAsync()
     {
         var pending = await _store.GetPendingMutationsAsync(_authService.CurrentUserId, 1);
-        var first = pending.FirstOrDefault();
+        var first = (await _store.GetPendingMutationsAsync(_authService.CurrentUserId, 1, rejectedOnly: true)).FirstOrDefault() ?? pending.FirstOrDefault();
         SyncStatus.Text = first?.FailureReason ?? (first is null ? string.Empty : "Hay cambios pendientes de sincronizar.");
         ReviewButton.IsVisible = first is not null || string.IsNullOrEmpty(_authService.CurrentUserId);
         if (string.IsNullOrEmpty(_authService.CurrentUserId))
@@ -82,7 +82,7 @@ public partial class ProfilePage : ContentPage
         ReviewButton.IsEnabled = false;
         try
         {
-            var pending = (await _store.GetPendingMutationsAsync(user, 1)).FirstOrDefault();
+            var pending = (await _store.GetPendingMutationsAsync(user, 1, rejectedOnly: true)).FirstOrDefault();
             if (pending?.FailureReason is not null)
             {
                 var json = pending.PayloadJson;

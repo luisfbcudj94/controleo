@@ -45,6 +45,7 @@ public partial class App : Application
 	{
 		try
 		{
+			await _serviceProvider.GetRequiredService<IOfflineSyncService>().TriggerSyncAsync();
 			var apiClient = _serviceProvider.GetRequiredService<IExpenseApiClient>();
 			var colorService = _serviceProvider.GetRequiredService<ICatalogColorService>();
 			var paymentIconService = _serviceProvider.GetRequiredService<IPaymentIconService>();

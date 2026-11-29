@@ -2,6 +2,7 @@ import { Component } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { finalize } from 'rxjs';
+import { AuthService } from '../../../core/services/auth.service';
 import { ApiService } from '../../../core/services/api.service';
 import { NotificationService } from '../../../core/services/notification.service';
 import { ExpenseEntryRequest, MovementTypeConfig, PaymentMethodConfig } from '../../../core/models/api.models';
@@ -54,6 +55,7 @@ export class RegisterPageComponent {
   readonly form;
 
   constructor(
+    private readonly auth: AuthService,
     private readonly fb: FormBuilder,
     private readonly api: ApiService,
     private readonly notify: NotificationService
@@ -192,11 +194,19 @@ export class RegisterPageComponent {
 
     const request = { ...value, description: value.description.trim(), amount: parsedAmount };
     const id = this.editingId;
+    const userId = this.auth.currentUserId;
     const operation = id ? this.api.updateExpense(id, request) : this.api.saveExpense(request);
     operation.pipe(finalize(() => (this.isSaving = false)))
       .subscribe({
         next: result => {
           if (!result.isSuccess) { this.notify.error(result.message); return; }
+          if (userId) {
+            try {
+              localStorage.setItem('controleo.entry.' + userId, JSON.stringify({
+                movementType: request.movementType, paymentMethod: request.paymentMethod
+              }));
+            } catch { /* Storage may be unavailable in private browsing. */ }
+          }
           const savedId = id || ('expenseId' in result && typeof result.expenseId === 'string' ? result.expenseId : '');
           this.lastSaved = savedId ? { id: savedId, value: request } : undefined;
           this.editingId = '';
@@ -222,9 +232,13 @@ export class RegisterPageComponent {
             this.recentPayments = [...new Set(page.items.map(e => e.paymentMethod))].filter(n => catalog.paymentMethods.includes(n)).slice(0, 3);
           }, error: () => {}
         });
+        let saved: Partial<ExpenseEntryRequest> = {};
+        try {
+          saved = JSON.parse(localStorage.getItem('controleo.entry.' + this.auth.currentUserId) ?? '{}') ?? {};
+        } catch { /* Ignore stale or unavailable preferences. */ }
         this.form.patchValue({
-          movementType: catalog.movementTypes[0] ?? '',
-          paymentMethod: catalog.paymentMethods[0] ?? ''
+          movementType: saved.movementType && catalog.movementTypes.includes(saved.movementType) ? saved.movementType : catalog.movementTypes[0] ?? '',
+          paymentMethod: saved.paymentMethod && catalog.paymentMethods.includes(saved.paymentMethod) ? saved.paymentMethod : catalog.paymentMethods[0] ?? ''
         });
       },
       error: () => {

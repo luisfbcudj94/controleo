@@ -1,11 +1,11 @@
 @if (isOpen) {
-  <div class="modal-overlay" (click)="onBackdropClick($event)">
+  <dialog appModal [attr.aria-label]="title" aria-describedby="confirm-message" (cancel)="$event.preventDefault(); cancel.emit()" class="modal-overlay" (click)="onBackdropClick($event)">
     <article class="modal-card">
       <header class="modal-header">
         <h3>{{ title }}</h3>
         <button class="icon-close" type="button" (click)="cancel.emit()" aria-label="Cerrar">✕</button>
       </header>
-      <p class="modal-message">{{ message }}</p>
+      <p class="modal-message" id="confirm-message">{{ message }}</p>
 
       <div class="modal-actions">
         @if (showCancel) {
@@ -14,5 +14,5 @@
         <button class="btn" [class.btn-danger]="danger" [class.btn-primary]="!danger" type="button" (click)="confirm.emit()">{{ confirmLabel }}</button>
       </div>
     </article>
-  </div>
+  </dialog>
 }

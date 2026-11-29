@@ -20,15 +20,15 @@ export const routes: Routes = [
 		canActivateChild: [authChildGuard],
 		children: [
 			{ path: '', pathMatch: 'full', redirectTo: 'registrar' },
-			{ path: 'registrar', component: RegisterPageComponent },
-			{ path: 'gastos', component: ExpensesPageComponent },
-			{ path: 'dashboard', component: DashboardPageComponent },
-			{ path: 'presupuestos', component: BudgetsPageComponent },
-			{ path: 'recurrentes', component: RecurringPageComponent },
-			{ path: 'configuracion', component: SettingsPageComponent },
-			{ path: 'metas', component: GoalsPageComponent },
-			{ path: 'coach', component: MoneyCoachPageComponent },
-			{ path: 'admin/usuarios', component: AdminUsersPageComponent, canActivate: [adminGuard] }
+			{ path: 'registrar', title: 'Registrar gasto', data: { crumb: 'Nuevo movimiento' }, component: RegisterPageComponent },
+			{ path: 'gastos', title: 'Mis gastos', data: { crumb: 'Listado de movimientos' }, component: ExpensesPageComponent },
+			{ path: 'dashboard', title: 'Dashboard', data: { crumb: 'Resumen general' }, component: DashboardPageComponent },
+			{ path: 'presupuestos', title: 'Presupuestos', data: { crumb: 'Metas por categoría' }, component: BudgetsPageComponent },
+			{ path: 'recurrentes', title: 'Recurrentes', data: { crumb: 'Programación mensual' }, component: RecurringPageComponent },
+			{ path: 'configuracion', title: 'Configuración', data: { crumb: 'Catálogos y preferencias' }, component: SettingsPageComponent },
+			{ path: 'metas', title: 'Metas de ahorro', data: { crumb: 'Progreso y aportes' }, component: GoalsPageComponent },
+			{ path: 'coach', title: 'Coach IA', data: { crumb: 'Asistente financiero' }, component: MoneyCoachPageComponent },
+			{ path: 'admin/usuarios', title: 'Administración', data: { crumb: 'Usuarios y permisos' }, component: AdminUsersPageComponent, canActivate: [adminGuard] }
 		]
 	},
 	{ path: '**', redirectTo: 'login' }

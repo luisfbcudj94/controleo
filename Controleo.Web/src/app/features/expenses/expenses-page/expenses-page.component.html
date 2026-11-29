@@ -1,8 +1,8 @@
 <section class="expenses-grid">
 	<article class="card month-row">
-		<button class="btn month-nav" type="button" (click)="previousMonth()" [class.inactive]="!canGoPreviousMonth" [disabled]="!canGoPreviousMonth">◀</button>
+		<button class="btn month-nav" type="button" aria-label="Mes anterior" (click)="previousMonth()" [class.inactive]="!canGoPreviousMonth" [disabled]="!canGoPreviousMonth">◀</button>
 		<strong>{{ monthLabelText }}</strong>
-		<button class="btn month-nav" type="button" (click)="nextMonth()" [class.inactive]="!canGoNextMonth" [disabled]="!canGoNextMonth">▶</button>
+		<button class="btn month-nav" type="button" aria-label="Mes siguiente" (click)="nextMonth()" [class.inactive]="!canGoNextMonth" [disabled]="!canGoNextMonth">▶</button>
 	</article>
 
 	<div class="gastos-header">
@@ -17,7 +17,7 @@
 				type="button"
 				(click)="openFilters()"
 				[class.active]="hasActiveFilters"
-				[attr.aria-label]="activeFiltersLabel"
+				[attr.aria-label]="'Filtros: ' + activeFiltersLabel" aria-haspopup="dialog"
 				[attr.title]="activeFiltersLabel">
 				<span>Filtros</span>
 				<svg class="filter-open-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -31,7 +31,7 @@
 	</div>
 
 	@if (editingExpense) {
-		<div class="edit-overlay" (click)="onEditBackdropClick($event)">
+		<dialog appModal aria-label="Editar gasto" (cancel)="$event.preventDefault(); cancelEdit()" class="edit-overlay" (click)="onEditBackdropClick($event)">
 			<article class="edit-modal card">
 				<div class="edit-header">
 					<h3 class="section-title">Editar gasto</h3>
@@ -40,22 +40,22 @@
 
 				<form class="form-grid" [formGroup]="editForm" (ngSubmit)="saveEdit()">
 					<div class="field"><label>Fecha</label><app-custom-date-input formControlName="date" /></div>
-					<div class="field"><label>Descripción</label><input type="text" formControlName="description" /></div>
-					<div class="field"><label>Valor</label><input type="number" formControlName="amount" /></div>
+					<div class="field"><label for="edit-description">Descripción</label><input id="edit-description" type="text" formControlName="description" /></div>
+					<div class="field"><label for="edit-amount">Valor</label><input id="edit-amount" type="number" formControlName="amount" /></div>
 					<div class="field">
 						<label>Tipo de movimiento</label>
-						<button class="selector-trigger" type="button" (click)="openMovementTypeSelector()">{{ editForm.controls.movementType.value || 'Seleccionar tipo de movimiento' }}</button>
+						<button class="selector-trigger" type="button" [attr.aria-label]="'Tipo de movimiento: ' + editForm.controls.movementType.value" aria-haspopup="dialog" (click)="openMovementTypeSelector()">{{ editForm.controls.movementType.value || 'Seleccionar tipo de movimiento' }}</button>
 					</div>
 					<div class="field">
 						<label>Medio de pago</label>
-						<button class="selector-trigger" type="button" (click)="openPaymentMethodSelector()">{{ editForm.controls.paymentMethod.value || 'Seleccionar medio de pago' }}</button>
+						<button class="selector-trigger" type="button" [attr.aria-label]="'Medio de pago: ' + editForm.controls.paymentMethod.value" aria-haspopup="dialog" (click)="openPaymentMethodSelector()">{{ editForm.controls.paymentMethod.value || 'Seleccionar medio de pago' }}</button>
 					</div>
 					<div class="row-actions edit-actions">
 						<button class="btn btn-save" type="submit" [disabled]="editForm.invalid || isSavingEdit">{{ isSavingEdit ? 'Guardando...' : 'Guardar cambios' }}</button>
 					</div>
 				</form>
 			</article>
-		</div>
+		</dialog>
 	}
 
 	<div class="expense-table">
@@ -70,8 +70,10 @@
 
 		@if (isLoading) {
 			<div class="empty-row">Cargando gastos...</div>
-		} @else if (!filteredItems.length) {
-			<div class="empty-row">@if (searchTerm || hasActiveFilters) { Ningún gasto coincide con estos filtros. <button class="btn" (click)="searchTerm = ''; clearFilters()">Limpiar filtros</button> } @else { <a href="/registrar">Registrar mi primer gasto</a> }</div>
+		} @else if (loadFailed) {
+            <p role="alert">No se pudieron cargar los gastos. <button class="btn" type="button" (click)="loadPage()">Reintentar</button></p>
+        } @else if (!filteredItems.length) {
+			<div class="empty-row">@if (searchTerm || hasActiveFilters) { Ningún gasto coincide con estos filtros. <button class="btn" (click)="searchTerm = ''; clearFilters()">Limpiar filtros</button> } @else { Sin gastos en {{ monthLabelText }}. <a routerLink="/registrar">Registrar un gasto</a> }</div>
 		} @else {
 			@for (item of filteredItems; track trackById($index, item)) {
 				<div class="et-row">
@@ -87,8 +89,8 @@
 					<div class="et-cell">{{ item.paymentMethod }}</div>
 					<div class="et-cell et-amount" [style.color]="colorFor(item)">${{ item.amount | number:'1.0-0' }}</div>
 					<div class="et-cell et-actions">
-						<button class="et-edit" type="button" (click)="openEdit(item)" title="Editar">✏️</button>
-						<button class="et-del" type="button" (click)="delete(item)" title="Eliminar">✕</button>
+						<button class="et-edit" type="button" (click)="openEdit(item)" [attr.aria-label]="'Editar ' + item.description" title="Editar">✏️</button>
+						<button class="et-del" type="button" (click)="delete(item)" [attr.aria-label]="'Eliminar ' + item.description" title="Eliminar">✕</button>
 					</div>
 				</div>
 			}
@@ -98,8 +100,10 @@
 	<div class="expense-cards">
 		@if (isLoading) {
 			<article class="expense-card muted">Cargando gastos...</article>
-		} @else if (!filteredItems.length) {
-			<article class="expense-card muted">@if (searchTerm || hasActiveFilters) { Ningún gasto coincide con estos filtros. <button class="btn" (click)="searchTerm = ''; clearFilters()">Limpiar filtros</button> } @else { <a href="/registrar">Registrar mi primer gasto</a> }</article>
+		} @else if (loadFailed) {
+            <p role="alert">No se pudieron cargar los gastos. <button class="btn" type="button" (click)="loadPage()">Reintentar</button></p>
+        } @else if (!filteredItems.length) {
+			<article class="expense-card muted">@if (searchTerm || hasActiveFilters) { Ningún gasto coincide con estos filtros. <button class="btn" (click)="searchTerm = ''; clearFilters()">Limpiar filtros</button> } @else { Sin gastos en {{ monthLabelText }}. <a routerLink="/registrar">Registrar un gasto</a> }</article>
 		} @else {
 			@for (item of filteredItems; track trackById($index, item)) {
 				<article class="expense-card">
@@ -117,8 +121,8 @@
 					<div class="ec-meta">{{ item.date | date:'mediumDate' }}</div>
 
 					<div class="ec-actions">
-						<button class="et-edit" type="button" (click)="openEdit(item)" title="Editar">✏️</button>
-						<button class="et-del" type="button" (click)="delete(item)" title="Eliminar">✕</button>
+						<button class="et-edit" type="button" (click)="openEdit(item)" [attr.aria-label]="'Editar ' + item.description" title="Editar">✏️</button>
+						<button class="et-del" type="button" (click)="delete(item)" [attr.aria-label]="'Eliminar ' + item.description" title="Eliminar">✕</button>
 					</div>
 				</article>
 			}
@@ -135,7 +139,7 @@
 	</div>
 
 	@if (filtersOpen) {
-		<div class="filters-overlay" (click)="onFiltersBackdropClick($event)">
+		<dialog appModal aria-label="Filtros de gastos" (cancel)="$event.preventDefault(); closeFilters()" class="filters-overlay" (click)="onFiltersBackdropClick($event)">
 			<article class="filters-card">
 				<div class="filters-header">
 					<h3>Filtros de gastos</h3>
@@ -148,7 +152,7 @@
 						@for (option of movementFilterItems; track option.value) {
 							<button
 								class="filter-tile"
-								[class.active]="pendingMovementType === (option.value || null)"
+								[attr.aria-pressed]="pendingMovementType === (option.value || null)" [class.active]="pendingMovementType === (option.value || null)"
 								type="button"
 								[style.--tile-bg]="option.color || '#EFF3F1'"
 								[style.--tile-fg]="option.textColor || '#1A2E23'"
@@ -166,7 +170,7 @@
 						@for (option of paymentFilterItems; track option.value) {
 							<button
 								class="filter-tile"
-								[class.active]="pendingPaymentMethod === (option.value || null)"
+								[attr.aria-pressed]="pendingPaymentMethod === (option.value || null)" [class.active]="pendingPaymentMethod === (option.value || null)"
 								type="button"
 								[style.--tile-bg]="option.color || '#EFF3F1'"
 								[style.--tile-fg]="option.textColor || '#1A2E23'"
@@ -183,7 +187,7 @@
 					<button class="btn btn-save" type="button" (click)="applyFilters()">Aplicar</button>
 				</div>
 			</article>
-		</div>
+		</dialog>
 	}
 
 	<app-confirm-modal

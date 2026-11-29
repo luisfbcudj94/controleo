@@ -11,7 +11,7 @@ namespace Controleo.Mobile.Core.Services;
 
 public sealed class OfflineSyncService : IOfflineSyncService, IDisposable
 {
-    private const int MaxBatchSize = 50;
+    private readonly Timer _retryTimer;
     private const int MaxRetryDelaySeconds = 60;
 
 
@@ -35,6 +35,7 @@ public sealed class OfflineSyncService : IOfflineSyncService, IDisposable
         _connectivityService = connectivityService;
         _offlineDataStore = offlineDataStore;
 
+        _retryTimer = new Timer(_ => OnConnectivityChanged(this, _connectivityService.IsOnline));
         _connectivityService.ConnectivityChanged += OnConnectivityChanged;
     }
 
@@ -47,11 +48,7 @@ public sealed class OfflineSyncService : IOfflineSyncService, IDisposable
             return;
         }
 
-        var acquired = await _syncLock.WaitAsync(0, cancellationToken);
-        if (!acquired)
-        {
-            return;
-        }
+        await _syncLock.WaitAsync(cancellationToken);
 
         try
         {
@@ -62,23 +59,40 @@ public sealed class OfflineSyncService : IOfflineSyncService, IDisposable
             }
 
             await _offlineDataStore.InitializeAsync(cancellationToken);
-            if (!await EnsureAuthenticatedAsync(cancellationToken))
+            var token = await _authService.GetAccessTokenAsync(cancellationToken);
+            if (string.IsNullOrWhiteSpace(token))
             {
                 return;
             }
 
-            for (var i = 0; i < MaxBatchSize; i++)
+            long cursor = 0;
+            var blockedExpenses = new HashSet<string>(StringComparer.Ordinal);
+            while (_connectivityService.IsOnline && !_disposed)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 if (_authService.CurrentUserId != userId) break;
-                var pending = await _offlineDataStore.GetPendingMutationsAsync(userId, 1, cancellationToken);
+                var pending = await _offlineDataStore.GetPendingMutationsAsync(userId, 1, cancellationToken, cursor);
                 var mutation = pending.FirstOrDefault();
-                if (mutation is null || mutation.FailureReason is not null) break;
+                if (mutation is null) break;
+                cursor = mutation.Id;
+                var expenseId = mutation.MutationType switch
+                {
+                    OfflineMutationTypes.ExpenseCreate => TryDeserialize<OfflineExpenseCreateMutationPayload>(mutation.PayloadJson)?.LocalExpenseId,
+                    OfflineMutationTypes.ExpenseUpdate => TryDeserialize<OfflineExpenseUpdateMutationPayload>(mutation.PayloadJson)?.ExpenseId,
+                    OfflineMutationTypes.ExpenseDelete => TryDeserialize<OfflineExpenseDeleteMutationPayload>(mutation.PayloadJson)?.ExpenseId,
+                    _ => null
+                };
+                if (mutation.FailureReason is not null)
+                {
+                    if (expenseId is not null) blockedExpenses.Add(expenseId);
+                    continue;
+                }
+                if (expenseId is not null && blockedExpenses.Contains(expenseId)) continue;
 
                 bool shouldRemove;
                 try
                 {
-                    shouldRemove = await ExecuteMutationAsync(userId, mutation, cancellationToken);
+                    shouldRemove = await ExecuteMutationAsync(userId, mutation, token, cancellationToken);
                 }
                 catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Unauthorized)
                 {
@@ -88,12 +102,14 @@ public sealed class OfflineSyncService : IOfflineSyncService, IDisposable
                 catch (HttpRequestException ex) when (ex.StatusCode.HasValue && !ShouldRetry(ex.StatusCode.Value))
                 {
                     await _offlineDataStore.FlagMutationAsync(mutation.Id, $"La API rechazó el cambio (HTTP {(int)ex.StatusCode.Value}).", cancellationToken);
-                    break;
+                    if (expenseId is not null) blockedExpenses.Add(expenseId);
+                    continue;
                 }
                 catch (JsonException)
                 {
                     await _offlineDataStore.FlagMutationAsync(mutation.Id, "El registro requiere revisión.", cancellationToken);
-                    break;
+                    if (expenseId is not null) blockedExpenses.Add(expenseId);
+                    continue;
                 }
                 if (shouldRemove)
                 {
@@ -104,13 +120,7 @@ public sealed class OfflineSyncService : IOfflineSyncService, IDisposable
                     var nextRetryCount = mutation.RetryCount + 1;
                     await _offlineDataStore.IncrementMutationRetryAsync(mutation.Id, cancellationToken);
 
-                    // Keep operation order stable: stop the current pass when one mutation fails.
-                    var delay = GetRetryDelay(nextRetryCount);
-                    if (delay > TimeSpan.Zero)
-                    {
-                        await Task.Delay(delay, cancellationToken);
-                    }
-
+                    _retryTimer.Change(GetRetryDelay(nextRetryCount), Timeout.InfiniteTimeSpan);
                     break;
                 }
             }
@@ -144,15 +154,15 @@ public sealed class OfflineSyncService : IOfflineSyncService, IDisposable
         }
     }
 
-    private async Task<bool> ExecuteMutationAsync(string userId, OfflineMutation mutation, CancellationToken cancellationToken)
+    private async Task<bool> ExecuteMutationAsync(string userId, OfflineMutation mutation, string token, CancellationToken cancellationToken)
     {
         try
         {
             return mutation.MutationType switch
             {
-                OfflineMutationTypes.ExpenseCreate => await ExecuteExpenseCreateAsync(userId, mutation.PayloadJson, cancellationToken),
-                OfflineMutationTypes.ExpenseUpdate => await ExecuteExpenseUpdateAsync(mutation.PayloadJson, cancellationToken),
-                OfflineMutationTypes.ExpenseDelete => await ExecuteExpenseDeleteAsync(mutation.PayloadJson, cancellationToken),
+                OfflineMutationTypes.ExpenseCreate => await ExecuteExpenseCreateAsync(userId, mutation.PayloadJson, token, cancellationToken),
+                OfflineMutationTypes.ExpenseUpdate => await ExecuteExpenseUpdateAsync(mutation.PayloadJson, token, cancellationToken),
+                OfflineMutationTypes.ExpenseDelete => await ExecuteExpenseDeleteAsync(mutation.PayloadJson, token, cancellationToken),
                 _ => throw new JsonException()
             };
         }
@@ -166,7 +176,7 @@ public sealed class OfflineSyncService : IOfflineSyncService, IDisposable
         }
     }
 
-    private async Task<bool> ExecuteExpenseCreateAsync(string userId, string payloadJson, CancellationToken cancellationToken)
+    private async Task<bool> ExecuteExpenseCreateAsync(string userId, string payloadJson, string token, CancellationToken cancellationToken)
     {
         var payload = TryDeserialize<OfflineExpenseCreateMutationPayload>(payloadJson);
         if (payload?.Request is null)
@@ -176,6 +186,7 @@ public sealed class OfflineSyncService : IOfflineSyncService, IDisposable
 
         var createRequest = payload.Request with { ClientMutationId = ResolveClientMutationId(payload.Request.ClientMutationId, payload.LocalExpenseId) };
         using var request = CreateExpenseJsonRequest(HttpMethod.Post, "api/expenses", createRequest);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         using var response = await _httpClient.SendAsync(request, cancellationToken);
         response.EnsureSuccessStatusCode();
 
@@ -192,7 +203,7 @@ public sealed class OfflineSyncService : IOfflineSyncService, IDisposable
         return true;
     }
 
-    private async Task<bool> ExecuteExpenseUpdateAsync(string payloadJson, CancellationToken cancellationToken)
+    private async Task<bool> ExecuteExpenseUpdateAsync(string payloadJson, string token, CancellationToken cancellationToken)
     {
         var payload = TryDeserialize<OfflineExpenseUpdateMutationPayload>(payloadJson);
         if (payload?.Request is null || string.IsNullOrWhiteSpace(payload.ExpenseId))
@@ -206,12 +217,13 @@ public sealed class OfflineSyncService : IOfflineSyncService, IDisposable
         }
 
         using var request = CreateExpenseJsonRequest(HttpMethod.Put, $"api/expenses/{Uri.EscapeDataString(payload.ExpenseId)}", payload.Request);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         using var response = await _httpClient.SendAsync(request, cancellationToken);
         response.EnsureSuccessStatusCode();
         return true;
     }
 
-    private async Task<bool> ExecuteExpenseDeleteAsync(string payloadJson, CancellationToken cancellationToken)
+    private async Task<bool> ExecuteExpenseDeleteAsync(string payloadJson, string token, CancellationToken cancellationToken)
     {
         var payload = TryDeserialize<OfflineExpenseDeleteMutationPayload>(payloadJson);
         if (payload is null || string.IsNullOrWhiteSpace(payload.ExpenseId))
@@ -224,7 +236,9 @@ public sealed class OfflineSyncService : IOfflineSyncService, IDisposable
             return false;
         }
 
-        using var response = await _httpClient.DeleteAsync($"api/expenses/{Uri.EscapeDataString(payload.ExpenseId)}", cancellationToken);
+        using var request = new HttpRequestMessage(HttpMethod.Delete, $"api/expenses/{Uri.EscapeDataString(payload.ExpenseId)}");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        using var response = await _httpClient.SendAsync(request, cancellationToken);
         if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return true;
         response.EnsureSuccessStatusCode();
         return true;
@@ -234,22 +248,6 @@ public sealed class OfflineSyncService : IOfflineSyncService, IDisposable
     {
         var numericCode = (int)statusCode;
         return numericCode == 408 || numericCode == 429 || numericCode >= 500;
-    }
-
-    private async Task<bool> EnsureAuthenticatedAsync(CancellationToken cancellationToken)
-    {
-        var accessToken = await _authService.GetAccessTokenAsync(cancellationToken);
-        if (string.IsNullOrWhiteSpace(accessToken))
-        {
-            return false;
-        }
-
-        if (_httpClient.DefaultRequestHeaders.Authorization?.Parameter != accessToken)
-        {
-            _httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
-        }
-
-        return true;
     }
 
     private T? TryDeserialize<T>(string payloadJson)
@@ -342,6 +340,7 @@ public sealed class OfflineSyncService : IOfflineSyncService, IDisposable
         }
 
         _disposed = true;
+        _retryTimer.Dispose();
         _connectivityService.ConnectivityChanged -= OnConnectivityChanged;
     }
 }

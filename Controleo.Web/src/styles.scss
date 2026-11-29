@@ -182,3 +182,15 @@ button:disabled, .btn:disabled {
   cursor: pointer;
   &:hover { border-color: var(--tertiary); }
 }
+
+/* Native dialogs cover the viewport while their cards keep the existing layout. */
+dialog[appModal] {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  box-sizing: border-box;
+  border: 0;
+  color: inherit;
+}

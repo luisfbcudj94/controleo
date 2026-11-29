@@ -1,6 +1,7 @@
 import { Component, HostListener } from '@angular/core';
-import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { ActivatedRoute, NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { AuthService } from '../../../core/services/auth.service';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { filter, firstValueFrom } from 'rxjs';
 import { ApiService } from '../../../core/services/api.service';
 import { NotificationService } from '../../../core/services/notification.service';
@@ -43,6 +44,7 @@ export class AppShellComponent {
   isEndingImpersonation = false;
 
   constructor(
+    private readonly route: ActivatedRoute,
     private readonly router: Router,
     private readonly auth: AuthService,
     private readonly api: ApiService,
@@ -52,7 +54,7 @@ export class AppShellComponent {
     this.initializeTheme();
 
     this.router.events
-      .pipe(filter((event): event is NavigationEnd => event instanceof NavigationEnd))
+      .pipe(filter((event): event is NavigationEnd => event instanceof NavigationEnd), takeUntilDestroyed())
       .subscribe(() => {
         this.isSidebarOpen = false;
       });
@@ -71,7 +73,7 @@ export class AppShellComponent {
   }
 
   get pageTitle(): string {
-    return this.getPageMeta().title;
+    return this.route.firstChild?.snapshot.title ?? '';
   }
 
   get isAdmin(): boolean {
@@ -87,15 +89,11 @@ export class AppShellComponent {
   }
 
   get pageCrumb(): string {
-    return this.getPageMeta().crumb;
+    return this.route.firstChild?.snapshot.data['crumb'] ?? '';
   }
 
   get monthLabel(): string {
     return this.currentMonthDate.toLocaleDateString('es-CO', { month: 'long', year: 'numeric' });
-  }
-
-  isActive(path: string): boolean {
-    return this.router.url === path || this.router.url.startsWith(`${path}/`);
   }
 
   previousMonth(): void {
@@ -136,36 +134,6 @@ export class AppShellComponent {
   toggleTheme(): void {
     this.isGirlMode = !this.isGirlMode;
     this.applyTheme();
-  }
-
-  private getPageMeta(): { title: string; crumb: string } {
-    const routePath = this.router.url.split('?')[0];
-
-    if (routePath.startsWith('/dashboard')) {
-      return { title: 'Dashboard', crumb: 'Resumen general' };
-    }
-
-    if (routePath.startsWith('/gastos')) {
-      return { title: 'Mis gastos', crumb: 'Listado de movimientos' };
-    }
-
-    if (routePath.startsWith('/presupuestos')) {
-      return { title: 'Presupuestos', crumb: 'Metas por categoría' };
-    }
-
-    if (routePath.startsWith('/recurrentes')) {
-      return { title: 'Recurrentes', crumb: 'Programación mensual' };
-    }
-
-    if (routePath.startsWith('/configuracion')) {
-      return { title: 'Configuración', crumb: 'Catálogos y preferencias' };
-    }
-
-    if (routePath.startsWith('/admin/usuarios')) {
-      return { title: 'Administración', crumb: 'Usuarios y permisos' };
-    }
-
-    return { title: 'Registrar gasto', crumb: 'Nuevo movimiento' };
   }
 
   private initializeTheme(): void {

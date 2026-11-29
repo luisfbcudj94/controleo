@@ -1,24 +1,18 @@
 <section class="dashboard-grid">
 	<article class="month-banner card">
-		<button class="btn month-nav" type="button" (click)="previousMonth()" [disabled]="!canGoPreviousMonth" [class.inactive]="!canGoPreviousMonth">◀</button>
+		<button class="btn month-nav" type="button" aria-label="Mes anterior" (click)="previousMonth()" [disabled]="!canGoPreviousMonth" [class.inactive]="!canGoPreviousMonth">◀</button>
 		<strong>{{ monthLabelText }}</strong>
-		<button class="btn month-nav" type="button" (click)="nextMonth()" [disabled]="!canGoNextMonth" [class.inactive]="!canGoNextMonth">▶</button>
+		<button class="btn month-nav" type="button" aria-label="Mes siguiente" (click)="nextMonth()" [disabled]="!canGoNextMonth" [class.inactive]="!canGoNextMonth">▶</button>
 	</article>
 
 	@if (loading) {
 		<article class="card"><p class="muted">Cargando dashboard...</p></article>
-	} @else if (!categoryRows.length && !paymentRows.length) {
-		<article class="card"><p class="muted">Sin datos para este mes.</p><a href="/registrar">Registrar mi primer gasto</a></article>
+	} @else if (message) {
+        <article class="card"><p role="alert">{{ message }}</p><button type="button" class="btn" (click)="loadData()">Reintentar</button></article>
+    } @else if (!categoryRows.length && !paymentRows.length) {
+		<article class="card"><p class="muted">Sin datos para este mes.</p><a routerLink="/registrar">Registrar mi primer gasto</a></article>
 	} @else {
-		<article class="card">
-            <strong>Resumen de {{ monthLabelText }}</strong>
-            <p>Gasto total: {{ totalSpent | currency:'COP':'symbol-narrow':'1.0-0' }}</p>
-            @if (previousTotal !== null) {
-                <p>Mes anterior: {{ previousTotal | currency:'COP':'symbol-narrow':'1.0-0' }}</p>
-                @if (largestChange) { <p>Mayor cambio por categoría: {{ largestChange }}</p> }
-            } @else { <p>Sin datos del mes anterior para comparar.</p> }
-            <a href="/presupuestos">Ajustar presupuestos</a>
-        </article>
+        <app-monthly-summary [month]="monthLabelText" [total]="totalSpent" [previous]="previousTotal" [change]="largestChange" />
         <div class="mobile-dashboard-layout">
 			<article class="mobile-overview-card">
 				<div class="mode-switch mobile-mode-switch">
@@ -269,10 +263,6 @@
 				</article>
 			</div>
 		</div>
-	}
-
-	@if (message) {
-		<p class="muted">{{ message }}</p>
 	}
 
 	<app-selector-modal

@@ -1,5 +1,6 @@
+import { ModalDialogDirective } from '../modal-dialog.directive';
 import { CommonModule } from '@angular/common';
-import { Component, ElementRef, EventEmitter, Input, Output, ViewChild } from '@angular/core';
+import { Component, EventEmitter, Input, Output } from '@angular/core';
 
 export interface SelectorOptionItem {
   value: string;
@@ -13,7 +14,7 @@ export interface SelectorOptionItem {
 @Component({
   selector: 'app-selector-modal',
   standalone: true,
-  imports: [CommonModule],
+  imports: [ModalDialogDirective, CommonModule],
   templateUrl: './selector-modal.component.html',
   styleUrl: './selector-modal.component.scss'
 })
@@ -34,19 +35,6 @@ export class SelectorModalComponent {
   @Output() choose = new EventEmitter<string>();
   @Output() add = new EventEmitter<void>();
   @Output() close = new EventEmitter<void>();
-
-  private trigger: HTMLElement | null = null;
-
-  @ViewChild('dialog')
-  set dialog(ref: ElementRef<HTMLDialogElement> | undefined) {
-    if (ref) {
-      this.trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      ref.nativeElement.showModal();
-    } else {
-      this.trigger?.focus();
-      this.trigger = null;
-    }
-  }
 
   get renderedOptions(): SelectorOptionItem[] {
     if (this.optionItems.length) {

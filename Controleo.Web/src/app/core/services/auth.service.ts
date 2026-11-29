@@ -89,6 +89,10 @@ export class AuthService {
     return !!this.session && !this.isSessionExpired(this.session);
   }
 
+  get currentUserId(): string {
+    return this.session?.user.userId ?? '';
+  }
+
   get currentUserName(): string {
     return this.session?.user.name || this.session?.user.email || 'Controleo';
   }
