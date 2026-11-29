@@ -3,6 +3,10 @@
 **/[Oo]bj/
 artifacts/
 TestResults/
+**/node_modules/
+**/dist/
+**/.angular/
+**/coverage/
 
 # Packages and publish artifacts
 *.nupkg

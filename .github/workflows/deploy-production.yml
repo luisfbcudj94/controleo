@@ -1,0 +1,89 @@
+name: Deploy production
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    uses: ./.github/workflows/ci.yml
+    with:
+      upload-artifacts: true
+
+  deploy:
+    name: Deploy API and frontend
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: api-${{ github.sha }}
+          path: artifacts/api
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: web-${{ github.sha }}
+          path: artifacts/web
+      - name: Validate deployment configuration
+        env:
+          CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+        run: |
+          test -n "$CLIENT_ID" && test -n "$TENANT_ID" && test -n "$SUBSCRIPTION_ID"
+      - name: Login to Azure with OIDC
+        uses: Azure/login@8216e11d8cd9b42fe925c852af8e76311ff067ac # v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Obtain frontend deployment token
+        id: swa
+        shell: bash
+        run: |
+          token=$(az staticwebapp secrets list --resource-group projects --name controleo-web --query properties.apiKey --output tsv)
+          test -n "$token"
+          echo "::add-mask::$token"
+          echo "token=$token" >> "$GITHUB_OUTPUT"
+      - name: Deploy API
+        uses: Azure/functions-action@c27ade7ab0db7a7005f1ee0c6aed9fae27ca4249 # v1
+        with:
+          app-name: controleo-api
+          package: artifacts/api
+      - name: Verify API requires authentication
+        shell: bash
+        run: |
+          for attempt in {1..12}; do
+            status=$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 20 https://controleo-api.azurewebsites.net/api/profile || true)
+            if [ "$status" = 401 ]; then exit 0; fi
+            sleep 10
+          done
+          echo "API did not return the expected HTTP 401 after deployment."
+          exit 1
+      - name: Deploy frontend
+        uses: Azure/static-web-apps-deploy@1a947af9992250f3bc2e68ad0754c0b0c11566c9 # v1
+        with:
+          azure_static_web_apps_api_token: ${{ steps.swa.outputs.token }}
+          action: upload
+          app_location: artifacts/web
+          api_location: ''
+          output_location: ''
+          skip_app_build: true
+          skip_api_build: true
+          production_branch: main
+      - name: Verify frontend
+        run: curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 10 --max-time 30 https://gray-moss-0c9202410.1.azurestaticapps.net/login -o /dev/null
+      - name: Azure logout
+        if: always()
+        run: az logout
