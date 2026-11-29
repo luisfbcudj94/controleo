@@ -4,8 +4,8 @@
 
 1. Crear una rama de trabajo desde `dev` y abrir un PR hacia `dev`.
 2. CI publica la API, verifica el paquete de Azure Functions, ejecuta las pruebas Angular y compila el frontend de producción.
-3. El check `Required checks`, una aprobación de otra cuenta con permisos y la resolución de conversaciones son obligatorios para fusionar. Nuevos commits invalidan aprobaciones anteriores. La rama debe estar actualizada.
-4. Abrir y aprobar un PR de `dev` hacia `main`; se repite CI.
+3. Solo el propietario puede fusionar tras pasar Required checks y resolver las conversaciones. Para sus propios PR, el propietario confirma con Merge. La rama debe estar actualizada.
+4. Abrir un PR de `dev` hacia `main`; se repite CI.
 5. Al fusionar en `main`, el workflow de producción vuelve a validar ese commit, genera artefactos y publica primero la API. Si `/api/profile` sin credenciales devuelve 401, publica el frontend y verifica su URL.
 
 La aprobación por sí sola no despliega: el evento es la fusión, que produce un push a `main`. Las protecciones se aplican también a administradores. No se permite force push ni borrar `dev` o `main`.

@@ -109,11 +109,28 @@ foreach ($entry in $variables.GetEnumerator()) {
     $null = Invoke-GitHub -Method $method -Path $path -Payload @{ name = $entry.Key; value = $entry.Value }
 }
 
+# On this personal repository the owner is the sole repository administrator.
+# Only administrators may bypass the update restriction, and only via a PR.
+# Independent classic protection keeps CI mandatory even for that administrator.
+if ($repositoryInfo.owner.type -ne 'User') { throw 'Owner-only merge policy requires a personal repository.' }
+$ruleName = 'Owner merges via pull request'
+$rule = @{
+    name = $ruleName; target = 'branch'; enforcement = 'active'
+    conditions = @{ ref_name = @{ include = @('refs/heads/dev','refs/heads/main'); exclude = @() } }
+    bypass_actors = @(@{ actor_id = 5; actor_type = 'RepositoryRole'; bypass_mode = 'pull_request' })
+    rules = @(@{ type = 'update' })
+}
+$existing = (Invoke-GitHub -Method GET -Path 'rulesets') | Where-Object name -eq $ruleName
+if ($existing) {
+    $null = Invoke-GitHub -Method PUT -Path "rulesets/$($existing.id)" -Payload $rule
+} else {
+    $null = Invoke-GitHub -Method POST -Path 'rulesets' -Payload $rule
+}
 foreach ($branch in @('dev', 'main')) {
     $null = Invoke-GitHub -Method PUT -Path "branches/$branch/protection" -Payload @{
         required_status_checks = @{ strict = $true; contexts = @('Required checks') }
         enforce_admins = $true
-        required_pull_request_reviews = @{ dismiss_stale_reviews = $true; required_approving_review_count = 1; require_code_owner_reviews = $false }
+        required_pull_request_reviews = @{ dismiss_stale_reviews = $false; required_approving_review_count = 0; require_code_owner_reviews = $false }
         restrictions = $null
         required_conversation_resolution = $true
         allow_force_pushes = $false
