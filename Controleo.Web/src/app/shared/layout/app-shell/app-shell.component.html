@@ -18,7 +18,7 @@
 		<nav class="sb-nav">
 			<div class="sb-section-label">Principal</div>
 			@for (item of primaryNav; track item.path) {
-				<a [routerLink]="item.path" routerLinkActive="active" class="nav-btn" [class.active]="isActive(item.path)">
+				<a [routerLink]="item.path" routerLinkActive="active" class="nav-btn" ariaCurrentWhenActive="page">
 					<span class="nb-icon">{{ item.icon }}</span>
 					<span class="nb-label">{{ item.label }}</span>
 				</a>
@@ -26,7 +26,7 @@
 
 			<div class="sb-section-label spaced">Análisis</div>
 			@for (item of analysisNav; track item.path) {
-				<a [routerLink]="item.path" routerLinkActive="active" class="nav-btn" [class.active]="isActive(item.path)">
+				<a [routerLink]="item.path" routerLinkActive="active" class="nav-btn" ariaCurrentWhenActive="page">
 					<span class="nb-icon">{{ item.icon }}</span>
 					<span class="nb-label">{{ item.label }}</span>
 				</a>
@@ -35,7 +35,7 @@
 			@if (isAdmin) {
 				<div class="sb-section-label spaced">Admin</div>
 				@for (item of adminNav; track item.path) {
-					<a [routerLink]="item.path" routerLinkActive="active" class="nav-btn" [class.active]="isActive(item.path)">
+					<a [routerLink]="item.path" routerLinkActive="active" class="nav-btn" ariaCurrentWhenActive="page">
 						<span class="nb-icon">{{ item.icon }}</span>
 						<span class="nb-label">{{ item.label }}</span>
 					</a>
@@ -107,7 +107,7 @@
 
 	<nav class="bottom-nav" aria-label="Navegacion principal">
 		@for (item of mobileTabs; track item.path) {
-			<a [routerLink]="item.path" routerLinkActive="active" class="bn-item" [class.active]="isActive(item.path)">
+			<a [routerLink]="item.path" routerLinkActive="active" class="bn-item" ariaCurrentWhenActive="page">
 				<span class="bn-icon">{{ item.icon }}</span>
 				<span class="bn-label">{{ item.label }}</span>
 			</a>

@@ -1,8 +1,10 @@
 import { ModalDialogDirective } from '../../../shared/ui/modal-dialog.directive';
-import { Component } from '@angular/core';
+import { Component, DestroyRef, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import { finalize } from 'rxjs';
+import { RouterLink } from '@angular/router';
+import { Subscription, finalize } from 'rxjs';
 import { ExpenseItem, MovementTypeConfig, PaymentMethodConfig } from '../../../core/models/api.models';
 import { ApiService } from '../../../core/services/api.service';
 import { NotificationService } from '../../../core/services/notification.service';
@@ -19,7 +21,7 @@ import {
 
 @Component({
   selector: 'app-expenses-page',
-  imports: [ModalDialogDirective, CommonModule, ReactiveFormsModule, ConfirmModalComponent, SelectorModalComponent, CustomDateInputComponent],
+  imports: [RouterLink, ModalDialogDirective, CommonModule, ReactiveFormsModule, ConfirmModalComponent, SelectorModalComponent, CustomDateInputComponent],
   templateUrl: './expenses-page.component.html',
   styleUrl: './expenses-page.component.scss'
 })
@@ -33,7 +35,10 @@ export class ExpensesPageComponent {
   pageSize = 5;
   totalPages = 1;
   totalCount = 0;
-  isLoading = false;
+  isLoading = true;
+  loadFailed = false;
+  private readonly destroyRef = inject(DestroyRef);
+  private pageRequest?: Subscription;
   isSavingEdit = false;
   editingExpense: ExpenseItem | null = null;
   activeMovementType: string | null = null;
@@ -424,7 +429,7 @@ export class ExpensesPageComponent {
   private refreshMonthsAndLoad(): void {
     const currentMonth = monthKeyFromDate(new Date());
 
-    this.api.getAvailableMonths().subscribe({
+    this.api.getAvailableMonths().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (months) => {
         const normalizedMonths = Array.from(new Set([...months, currentMonth])).sort((left, right) => left.localeCompare(right));
         this.months = normalizedMonths;
@@ -450,13 +455,20 @@ export class ExpensesPageComponent {
     });
   }
 
-  private loadPage(): void {
+  ngOnDestroy(): void {
+    this.pageRequest?.unsubscribe();
+    if (this.searchDebounceHandle) clearTimeout(this.searchDebounceHandle);
+  }
+
+  loadPage(): void {
+    this.pageRequest?.unsubscribe();
     this.isLoading = true;
+    this.loadFailed = false;
     const selectedMovementType = this.activeMovementType || undefined;
     const selectedPaymentMethod = this.activePaymentMethod || undefined;
 
     if (this.isSearchActive) {
-      this.api
+      this.pageRequest = this.api
         .getExpenses(this.selectedMonth)
         .pipe(finalize(() => (this.isLoading = false)))
         .subscribe({
@@ -483,14 +495,14 @@ export class ExpensesPageComponent {
             this.totalAmount = totalAmount;
           },
           error: () => {
-            this.notify.error('No fue posible cargar gastos.');
+            this.loadFailed = true;
           }
         });
 
       return;
     }
 
-    this.api
+    this.pageRequest = this.api
       .getExpensesPage(
         this.selectedMonth,
         this.pageNumber,
@@ -509,7 +521,7 @@ export class ExpensesPageComponent {
           this.totalAmount = page.totalAmount;
         },
         error: () => {
-          this.notify.error('No fue posible cargar gastos.');
+          this.loadFailed = true;
         }
       });
   }

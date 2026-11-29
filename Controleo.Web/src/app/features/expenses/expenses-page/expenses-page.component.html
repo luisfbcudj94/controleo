@@ -70,8 +70,10 @@
 
 		@if (isLoading) {
 			<div class="empty-row">Cargando gastos...</div>
-		} @else if (!filteredItems.length) {
-			<div class="empty-row">@if (searchTerm || hasActiveFilters) { Ningún gasto coincide con estos filtros. <button class="btn" (click)="searchTerm = ''; clearFilters()">Limpiar filtros</button> } @else { <a href="/registrar">Registrar mi primer gasto</a> }</div>
+		} @else if (loadFailed) {
+            <p role="alert">No se pudieron cargar los gastos. <button class="btn" type="button" (click)="loadPage()">Reintentar</button></p>
+        } @else if (!filteredItems.length) {
+			<div class="empty-row">@if (searchTerm || hasActiveFilters) { Ningún gasto coincide con estos filtros. <button class="btn" (click)="searchTerm = ''; clearFilters()">Limpiar filtros</button> } @else { Sin gastos en {{ monthLabelText }}. <a routerLink="/registrar">Registrar un gasto</a> }</div>
 		} @else {
 			@for (item of filteredItems; track trackById($index, item)) {
 				<div class="et-row">
@@ -98,8 +100,10 @@
 	<div class="expense-cards">
 		@if (isLoading) {
 			<article class="expense-card muted">Cargando gastos...</article>
-		} @else if (!filteredItems.length) {
-			<article class="expense-card muted">@if (searchTerm || hasActiveFilters) { Ningún gasto coincide con estos filtros. <button class="btn" (click)="searchTerm = ''; clearFilters()">Limpiar filtros</button> } @else { <a href="/registrar">Registrar mi primer gasto</a> }</article>
+		} @else if (loadFailed) {
+            <p role="alert">No se pudieron cargar los gastos. <button class="btn" type="button" (click)="loadPage()">Reintentar</button></p>
+        } @else if (!filteredItems.length) {
+			<article class="expense-card muted">@if (searchTerm || hasActiveFilters) { Ningún gasto coincide con estos filtros. <button class="btn" (click)="searchTerm = ''; clearFilters()">Limpiar filtros</button> } @else { Sin gastos en {{ monthLabelText }}. <a routerLink="/registrar">Registrar un gasto</a> }</article>
 		} @else {
 			@for (item of filteredItems; track trackById($index, item)) {
 				<article class="expense-card">
