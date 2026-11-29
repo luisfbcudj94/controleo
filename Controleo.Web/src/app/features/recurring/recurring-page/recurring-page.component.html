@@ -3,7 +3,7 @@
     <h3>{{ editingId ? 'Editar recurrente' : 'Nuevo gasto recurrente' }}</h3>
 
     <form class="form-grid" [formGroup]="form" (ngSubmit)="save()">
-      <div class="field"><label>Descripción</label><input type="text" formControlName="description" /></div>
+      <div class="field"><label for="recurring-description">Descripción</label><input #description id="recurring-description" type="text" formControlName="description" /></div>
       <div class="field"><label>Monto</label><input type="number" formControlName="amount" min="1" (focus)="onAmountFocus($event)" (blur)="onAmountBlur($event)" /></div>
       <div class="field">
         <label>Tipo</label>
@@ -32,6 +32,7 @@
       <p class="muted">Cargando...</p>
     } @else if (!items.length) {
       <p class="muted">Aún no tienes gastos recurrentes.</p>
+      <button type="button" class="btn" (click)="clearForm(); description.focus()">Programar el primer gasto</button>
     } @else {
       <div class="table">
         @for (item of items; track trackById($index, item)) {

@@ -9,8 +9,7 @@ using Xunit;
 
 namespace Controleo.Tests;
 
-[Trait("Category", "Cosmos")]
-public sealed class CosmosWorkflowTests : IAsyncLifetime
+public sealed class CosmosFixture : IAsyncLifetime
 {
     private readonly CosmosStorageOptions options = new()
     {
@@ -20,18 +19,31 @@ public sealed class CosmosWorkflowTests : IAsyncLifetime
     };
     private CosmosClient client = null!;
     private Database database = null!;
-    private CosmosContainerProvider provider = null!;
+    public CosmosContainerProvider Provider { get; private set; } = null!;
     public async Task InitializeAsync()
     {
         client = new CosmosClient(options.Endpoint, options.Key);
-        database = (await client.CreateDatabaseAsync(options.DatabaseName)).Database;
+        database = (await client.CreateDatabaseIfNotExistsAsync(options.DatabaseName, 400)).Database;
         var goals = new ContainerProperties(options.GoalsContainerName, "/userId");
         // Duplicate notes deliberately fail the contribution write to exercise batch rollback.
         goals.UniqueKeyPolicy.UniqueKeys.Add(new UniqueKey { Paths = { "/note" } });
-        await database.CreateContainerAsync(goals);
-        await database.CreateContainerAsync(options.ExpensesContainerName, "/monthKey");
-        await database.CreateContainerAsync(options.RecurringExpensesContainerName, "/userId");
-        provider = new CosmosContainerProvider(Options.Create(options));
+        foreach (var properties in new[] { goals, new ContainerProperties(options.ExpensesContainerName, "/monthKey"),
+            new ContainerProperties(options.RecurringExpensesContainerName, "/userId") })
+        {
+            for (var attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    await database.CreateContainerIfNotExistsAsync(properties);
+                    break;
+                }
+                catch (CosmosException ex) when (ex.StatusCode == System.Net.HttpStatusCode.ServiceUnavailable && attempt < 8)
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(3));
+                }
+            }
+        }
+        Provider = new CosmosContainerProvider(Options.Create(options));
     }
 
     public async Task DisposeAsync()
@@ -39,6 +51,13 @@ public sealed class CosmosWorkflowTests : IAsyncLifetime
         if (database is not null) await database.DeleteAsync();
         client?.Dispose();
     }
+
+}
+
+[Trait("Category", "Cosmos")]
+public sealed class CosmosWorkflowTests(CosmosFixture fixture) : IClassFixture<CosmosFixture>
+{
+    private CosmosContainerProvider provider => fixture.Provider;
 
     [Fact]
     public async Task ConcurrentContributionsAndRejectedWritePreserveBalance()

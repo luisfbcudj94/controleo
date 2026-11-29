@@ -1,3 +1,4 @@
+import { ModalDialogDirective } from '../../../shared/ui/modal-dialog.directive';
 import { Component } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
@@ -18,7 +19,7 @@ interface BudgetViewItem {
 
 @Component({
   selector: 'app-budgets-page',
-  imports: [CommonModule, ReactiveFormsModule, ConfirmModalComponent],
+  imports: [ModalDialogDirective, CommonModule, ReactiveFormsModule, ConfirmModalComponent],
   templateUrl: './budgets-page.component.html',
   styleUrl: './budgets-page.component.scss'
 })

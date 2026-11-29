@@ -43,7 +43,8 @@ public sealed class CosmosExpenseRepository(CosmosContainerProvider p, ICatalogR
             var now = DateTimeOffset.UtcNow;
             var doc = new ExpenseDocument
             {
-                Id = Guid.NewGuid().ToString("N"),
+                Id = string.IsNullOrWhiteSpace(normalizedClientMutationId) ? Guid.NewGuid().ToString("N") :
+                    Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes($"{userId.Length}:{userId}{normalizedClientMutationId}"))),
                 UserId = userId,
                 Date = date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                 MonthKey = date.ToString("yyyy-MM", CultureInfo.InvariantCulture),
@@ -58,7 +59,14 @@ public sealed class CosmosExpenseRepository(CosmosContainerProvider p, ICatalogR
                 UpdatedAt = now.ToString("O", CultureInfo.InvariantCulture)
             };
 
-            await p.Expenses.CreateItemAsync(doc, new PartitionKey(doc.MonthKey), cancellationToken: ct);
+            try
+            {
+                await p.Expenses.CreateItemAsync(doc, new PartitionKey(doc.MonthKey), cancellationToken: ct);
+            }
+            catch (CosmosException ex) when (ex.StatusCode == HttpStatusCode.Conflict && !string.IsNullOrWhiteSpace(normalizedClientMutationId))
+            {
+                // Concurrent replay already created the same user-scoped expense.
+            }
             return new SaveExpenseResult(true, $"Gasto guardado (id: {doc.Id}).", 0, doc.Id);
         }
         catch (Exception ex)

@@ -1,5 +1,5 @@
 @if (isOpen) {
-  <dialog #dialog [attr.aria-label]="title" (cancel)="$event.preventDefault(); close.emit()" class="selector-overlay" (click)="onBackdropClick($event)">
+  <dialog appModal [attr.aria-label]="title" (cancel)="$event.preventDefault(); close.emit()" class="selector-overlay" (click)="onBackdropClick($event)">
     <article class="selector-card" [class.tile-mode]="mode === 'tiles'">
       <div class="selector-header">
         <h3>{{ title }}</h3>

@@ -59,7 +59,8 @@ public sealed class OfflineSyncService : IOfflineSyncService, IDisposable
             }
 
             await _offlineDataStore.InitializeAsync(cancellationToken);
-            if (!await EnsureAuthenticatedAsync(cancellationToken))
+            var token = await _authService.GetAccessTokenAsync(cancellationToken);
+            if (string.IsNullOrWhiteSpace(token))
             {
                 return;
             }
@@ -91,7 +92,7 @@ public sealed class OfflineSyncService : IOfflineSyncService, IDisposable
                 bool shouldRemove;
                 try
                 {
-                    shouldRemove = await ExecuteMutationAsync(userId, mutation, cancellationToken);
+                    shouldRemove = await ExecuteMutationAsync(userId, mutation, token, cancellationToken);
                 }
                 catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Unauthorized)
                 {
@@ -153,15 +154,15 @@ public sealed class OfflineSyncService : IOfflineSyncService, IDisposable
         }
     }
 
-    private async Task<bool> ExecuteMutationAsync(string userId, OfflineMutation mutation, CancellationToken cancellationToken)
+    private async Task<bool> ExecuteMutationAsync(string userId, OfflineMutation mutation, string token, CancellationToken cancellationToken)
     {
         try
         {
             return mutation.MutationType switch
             {
-                OfflineMutationTypes.ExpenseCreate => await ExecuteExpenseCreateAsync(userId, mutation.PayloadJson, cancellationToken),
-                OfflineMutationTypes.ExpenseUpdate => await ExecuteExpenseUpdateAsync(mutation.PayloadJson, cancellationToken),
-                OfflineMutationTypes.ExpenseDelete => await ExecuteExpenseDeleteAsync(mutation.PayloadJson, cancellationToken),
+                OfflineMutationTypes.ExpenseCreate => await ExecuteExpenseCreateAsync(userId, mutation.PayloadJson, token, cancellationToken),
+                OfflineMutationTypes.ExpenseUpdate => await ExecuteExpenseUpdateAsync(mutation.PayloadJson, token, cancellationToken),
+                OfflineMutationTypes.ExpenseDelete => await ExecuteExpenseDeleteAsync(mutation.PayloadJson, token, cancellationToken),
                 _ => throw new JsonException()
             };
         }
@@ -175,7 +176,7 @@ public sealed class OfflineSyncService : IOfflineSyncService, IDisposable
         }
     }
 
-    private async Task<bool> ExecuteExpenseCreateAsync(string userId, string payloadJson, CancellationToken cancellationToken)
+    private async Task<bool> ExecuteExpenseCreateAsync(string userId, string payloadJson, string token, CancellationToken cancellationToken)
     {
         var payload = TryDeserialize<OfflineExpenseCreateMutationPayload>(payloadJson);
         if (payload?.Request is null)
@@ -185,6 +186,7 @@ public sealed class OfflineSyncService : IOfflineSyncService, IDisposable
 
         var createRequest = payload.Request with { ClientMutationId = ResolveClientMutationId(payload.Request.ClientMutationId, payload.LocalExpenseId) };
         using var request = CreateExpenseJsonRequest(HttpMethod.Post, "api/expenses", createRequest);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         using var response = await _httpClient.SendAsync(request, cancellationToken);
         response.EnsureSuccessStatusCode();
 
@@ -201,7 +203,7 @@ public sealed class OfflineSyncService : IOfflineSyncService, IDisposable
         return true;
     }
 
-    private async Task<bool> ExecuteExpenseUpdateAsync(string payloadJson, CancellationToken cancellationToken)
+    private async Task<bool> ExecuteExpenseUpdateAsync(string payloadJson, string token, CancellationToken cancellationToken)
     {
         var payload = TryDeserialize<OfflineExpenseUpdateMutationPayload>(payloadJson);
         if (payload?.Request is null || string.IsNullOrWhiteSpace(payload.ExpenseId))
@@ -215,12 +217,13 @@ public sealed class OfflineSyncService : IOfflineSyncService, IDisposable
         }
 
         using var request = CreateExpenseJsonRequest(HttpMethod.Put, $"api/expenses/{Uri.EscapeDataString(payload.ExpenseId)}", payload.Request);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         using var response = await _httpClient.SendAsync(request, cancellationToken);
         response.EnsureSuccessStatusCode();
         return true;
     }
 
-    private async Task<bool> ExecuteExpenseDeleteAsync(string payloadJson, CancellationToken cancellationToken)
+    private async Task<bool> ExecuteExpenseDeleteAsync(string payloadJson, string token, CancellationToken cancellationToken)
     {
         var payload = TryDeserialize<OfflineExpenseDeleteMutationPayload>(payloadJson);
         if (payload is null || string.IsNullOrWhiteSpace(payload.ExpenseId))
@@ -233,7 +236,9 @@ public sealed class OfflineSyncService : IOfflineSyncService, IDisposable
             return false;
         }
 
-        using var response = await _httpClient.DeleteAsync($"api/expenses/{Uri.EscapeDataString(payload.ExpenseId)}", cancellationToken);
+        using var request = new HttpRequestMessage(HttpMethod.Delete, $"api/expenses/{Uri.EscapeDataString(payload.ExpenseId)}");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        using var response = await _httpClient.SendAsync(request, cancellationToken);
         if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return true;
         response.EnsureSuccessStatusCode();
         return true;
@@ -243,22 +248,6 @@ public sealed class OfflineSyncService : IOfflineSyncService, IDisposable
     {
         var numericCode = (int)statusCode;
         return numericCode == 408 || numericCode == 429 || numericCode >= 500;
-    }
-
-    private async Task<bool> EnsureAuthenticatedAsync(CancellationToken cancellationToken)
-    {
-        var accessToken = await _authService.GetAccessTokenAsync(cancellationToken);
-        if (string.IsNullOrWhiteSpace(accessToken))
-        {
-            return false;
-        }
-
-        if (_httpClient.DefaultRequestHeaders.Authorization?.Parameter != accessToken)
-        {
-            _httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
-        }
-
-        return true;
     }
 
     private T? TryDeserialize<T>(string payloadJson)

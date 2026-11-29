@@ -2,12 +2,11 @@ using System.Globalization;
 using System.Text.Json;
 using Controleo.Mobile.Core.Interfaces;
 using Controleo.Mobile.Core.Models;
-using Microsoft.Maui.Storage;
 using SQLite;
 
 namespace Controleo.Mobile.Core.Services;
 
-public sealed class OfflineDataStore : IOfflineDataStore
+public sealed class OfflineDataStore(string dataDirectory) : IOfflineDataStore, IAsyncDisposable
 {
     private const string DatabaseFileName = "controleo.offline.db3";
     private const string GlobalScope = "global";
@@ -39,7 +38,7 @@ public sealed class OfflineDataStore : IOfflineDataStore
                 return;
             }
 
-            var dbPath = Path.Combine(FileSystem.AppDataDirectory, DatabaseFileName);
+            var dbPath = Path.Combine(dataDirectory, DatabaseFileName);
             _connection = new SQLiteAsyncConnection(
                 dbPath,
                 SQLiteOpenFlags.ReadWrite | SQLiteOpenFlags.Create | SQLiteOpenFlags.FullMutex);
@@ -644,6 +643,12 @@ public sealed class OfflineDataStore : IOfflineDataStore
     {
         await InitializeAsync(cancellationToken);
         return _connection ?? throw new InvalidOperationException("Offline database is not initialized.");
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_connection is not null) await _connection.CloseAsync();
+        _initLock.Dispose();
     }
 
     private static IReadOnlyList<ExpenseItem> NormalizeExpenses(IEnumerable<ExpenseItem> expenses)

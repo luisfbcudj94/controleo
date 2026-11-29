@@ -1,3 +1,4 @@
+import { ModalDialogDirective } from '../modal-dialog.directive';
 import { CommonModule } from '@angular/common';
 import { Component, EventEmitter, forwardRef, Input, Output } from '@angular/core';
 import { ControlValueAccessor, NG_VALUE_ACCESSOR } from '@angular/forms';
@@ -5,7 +6,7 @@ import { ControlValueAccessor, NG_VALUE_ACCESSOR } from '@angular/forms';
 @Component({
   selector: 'app-custom-date-input',
   standalone: true,
-  imports: [CommonModule],
+  imports: [ModalDialogDirective, CommonModule],
   templateUrl: './custom-date-input.component.html',
   styleUrl: './custom-date-input.component.scss',
   providers: [

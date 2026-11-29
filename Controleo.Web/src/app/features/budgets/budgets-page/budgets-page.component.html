@@ -4,7 +4,8 @@
         <p>Los cambios se aplican desde este mes.</p>
 
 		@if (!items.length) {
-			<p class="muted">No hay presupuestos configurados.</p>
+			<p class="muted">Crea una categoría para asignarle su primer presupuesto.</p>
+            <a href="/configuracion">Configurar categorías</a>
 		} @else {
 			<div class="budget-list">
 				@for (item of items; track item.movementType) {
@@ -21,8 +22,8 @@
 						<div class="budget-actions">
 							<strong [class.no-budget]="!item.hasBudget">{{ item.hasBudget ? ('$' + (item.amount | number:'1.0-0')) : 'Sin asignar' }}</strong>
 							<div class="budget-action-buttons">
-								<button class="budget-action edit" type="button" (click)="openEditor(item)" title="Editar">✏️</button>
-								<button class="budget-action delete" type="button" (click)="promptDelete(item)" title="Eliminar" [disabled]="!item.hasBudget">🗑️</button>
+								<button class="budget-action edit" type="button" (click)="openEditor(item)" [attr.aria-label]="'Asignar presupuesto a ' + item.movementType" title="Editar">✏️</button>
+								<button class="budget-action delete" type="button" (click)="promptDelete(item)" [attr.aria-label]="'Eliminar presupuesto de ' + item.movementType" title="Eliminar" [disabled]="!item.hasBudget">🗑️</button>
 							</div>
 						</div>
 					</div>
@@ -41,7 +42,7 @@
 		(cancel)="cancelDelete()" />
 
 	@if (editorOpen && editingItem) {
-		<div class="edit-overlay" (click)="onEditorBackdropClick($event)">
+		<dialog appModal [attr.aria-label]="'Presupuesto de ' + editingItem.movementType" (cancel)="$event.preventDefault(); closeEditor()" class="edit-overlay" (click)="onEditorBackdropClick($event)">
 			<article class="edit-modal card">
 				<div class="edit-head">
 					<div class="edit-title-wrap">
@@ -60,8 +61,8 @@
 
 				<form class="edit-form" [formGroup]="form" (ngSubmit)="saveEditor()">
 					<div class="field">
-						<label>Presupuesto</label>
-						<input type="number" formControlName="amount" min="0" />
+						<label for="budget-editor-amount">Presupuesto</label>
+						<input id="budget-editor-amount" type="number" formControlName="amount" min="0" />
 					</div>
 
 					<div class="edit-actions">
@@ -70,6 +71,6 @@
 					</div>
 				</form>
 			</article>
-		</div>
+		</dialog>
 	}
 </section>

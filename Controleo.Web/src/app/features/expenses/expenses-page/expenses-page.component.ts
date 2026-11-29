@@ -1,3 +1,4 @@
+import { ModalDialogDirective } from '../../../shared/ui/modal-dialog.directive';
 import { Component } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
@@ -18,7 +19,7 @@ import {
 
 @Component({
   selector: 'app-expenses-page',
-  imports: [CommonModule, ReactiveFormsModule, ConfirmModalComponent, SelectorModalComponent, CustomDateInputComponent],
+  imports: [ModalDialogDirective, CommonModule, ReactiveFormsModule, ConfirmModalComponent, SelectorModalComponent, CustomDateInputComponent],
   templateUrl: './expenses-page.component.html',
   styleUrl: './expenses-page.component.scss'
 })

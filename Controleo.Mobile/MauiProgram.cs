@@ -52,7 +52,7 @@ public static class MauiProgram
 		builder.Services.AddSingleton(new HttpClient { BaseAddress = new Uri(apiBaseUrl) });
 		builder.Services.AddSingleton<IAuthService, AuthService>();
 		builder.Services.AddSingleton<IConnectivityService, ConnectivityService>();
-		builder.Services.AddSingleton<IOfflineDataStore, OfflineDataStore>();
+		builder.Services.AddSingleton<IOfflineDataStore>(_ => new OfflineDataStore(FileSystem.AppDataDirectory));
 		builder.Services.AddSingleton<IOfflineSyncService, OfflineSyncService>();
 		builder.Services.AddSingleton<IObligationNotificationService, ObligationNotificationService>();
 		builder.Services.AddSingleton<IGoalNotificationService, GoalNotificationService>();
