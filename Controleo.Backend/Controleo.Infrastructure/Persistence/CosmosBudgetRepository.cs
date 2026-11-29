@@ -1,4 +1,9 @@
-using System.Globalization; using System.Net; using Controleo.Domain.Common; using Controleo.Domain.Entities; using Controleo.Domain.Interfaces; using Microsoft.Azure.Cosmos;
+using System.Globalization;
+using Controleo.Domain.Common;
+using Controleo.Domain.Entities;
+using Controleo.Domain.Interfaces;
+using Microsoft.Azure.Cosmos;
+
 namespace Controleo.Infrastructure.Persistence;
 public sealed class CosmosBudgetRepository(CosmosContainerProvider p) : IBudgetRepository
 {
@@ -6,11 +11,19 @@ public sealed class CosmosBudgetRepository(CosmosContainerProvider p) : IBudgetR
     {
         var data = await CosmosHelper.QueryAsync<BudgetDocument>(p.Budgets, new QueryDefinition("SELECT * FROM c WHERE c.userId = @uid").WithParameter("@uid", userId), ct);
         var selected = month ?? DateTime.UtcNow.ToString("yyyy-MM", CultureInfo.InvariantCulture);
+        return SelectVersions(data, selected);
+    }
+
+    internal static IReadOnlyList<BudgetItem> SelectVersions(IEnumerable<BudgetDocument> data, string month)
+    {
         return data.Where(d => !string.IsNullOrWhiteSpace(d.MovementType))
-            .Select(d => new { Doc = d, From = d.EffectiveMonth ?? (d.UpdatedAt?.Length >= 7 ? d.UpdatedAt[..7] : DateTime.UtcNow.ToString("yyyy-MM")) })
-            .Where(x => string.CompareOrdinal(x.From, selected) <= 0)
+            .Select(d => new { Doc = d, From = d.EffectiveMonth ?? (d.UpdatedAt?.Length >= 7 ? d.UpdatedAt[..7] : "0001-01") })
+            .Where(x => string.CompareOrdinal(x.From, month) <= 0)
             .GroupBy(x => x.Doc.MovementType, StringComparer.OrdinalIgnoreCase)
-            .Select(g => g.OrderByDescending(x => x.From, StringComparer.Ordinal).ThenByDescending(x => x.Doc.EffectiveMonth != null).ThenByDescending(x => x.Doc.UpdatedAt).First().Doc)
+            .Select(g => g.OrderByDescending(x => x.From, StringComparer.Ordinal)
+                .ThenByDescending(x => x.Doc.EffectiveMonth != null)
+                .ThenByDescending(x => x.Doc.UpdatedAt, StringComparer.Ordinal)
+                .First().Doc)
             .Where(d => !d.Deleted)
             .Select(d => new BudgetItem(d.MovementType, d.Amount, CosmosHelper.ParseDateTimeOffset(d.UpdatedAt, DateTimeOffset.MinValue)))
             .OrderBy(b => b.MovementType).ToArray();
@@ -31,7 +44,14 @@ public sealed class CosmosBudgetRepository(CosmosContainerProvider p) : IBudgetR
             Id = BuildKey(userId, name) + "-" + month, UserId = userId, MovementType = name,
             EffectiveMonth = month, Deleted = deleted, Amount = amount, UpdatedAt = now.ToString("O")
         };
-        await p.Budgets.UpsertItemAsync(document, new PartitionKey(name), cancellationToken: ct);
+        try
+        {
+            await p.Budgets.UpsertItemAsync(document, new PartitionKey(name), cancellationToken: ct);
+        }
+        catch (CosmosException)
+        {
+            return new OperationResult(false, "No se pudo guardar el presupuesto. Intenta de nuevo.");
+        }
         return new OperationResult(true, deleted ? "Presupuesto eliminado." : "Presupuesto guardado.");
     }
     private static string BuildKey(string uid, string mt) => $"{uid.Trim().Replace("/","_").ToLowerInvariant()}-budget-{mt.Trim().Replace("/","_").ToLowerInvariant()}";

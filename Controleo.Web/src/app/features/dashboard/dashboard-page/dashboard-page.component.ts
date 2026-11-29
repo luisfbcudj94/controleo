@@ -471,13 +471,15 @@ export class DashboardPageComponent {
     this.loading = true;
 
     forkJoin({
-      previousRows: this.api.getDashboardByCategory(previous).pipe(catchError(() => of(null))),
+      previousRows: this.months.includes(previous)
+        ? this.api.getDashboardByCategory(previous).pipe(catchError(() => of(null)))
+        : of(null),
       categories: this.api.getDashboardByCategory(this.selectedMonth),
       payments: this.api.getDashboardByPaymentMethod(this.selectedMonth)
     }).subscribe({
       next: ({ categories, payments, previousRows }) => {
         if (this.selectedMonth !== selected) return;
-        if (previousRows && this.months.includes(previous)) {
+        if (previousRows) {
           this.previousTotal = previousRows.reduce((sum, row) => sum + row.expenseTotal, 0);
           const differences = new Map(previousRows.map(row => [row.movementType, -row.expenseTotal]));
           for (const row of categories) differences.set(row.movementType, (differences.get(row.movementType) ?? 0) + row.expenseTotal);

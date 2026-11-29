@@ -6,11 +6,31 @@ using Controleo.Infrastructure.Options;
 using Microsoft.Extensions.Options;
 using Moq;
 using Xunit;
+using Controleo.Infrastructure.Persistence;
 
 namespace Controleo.Tests;
 
 public class FinancialWorkflowTests
 {
+    [Theory]
+    [InlineData("2026-01", 20)]
+    [InlineData("2026-02", 30)]
+    [InlineData("2026-03", 30)]
+    [InlineData("2026-04", null)]
+    [InlineData("2026-05", 45)]
+    public void BudgetHistoryIncludesLegacyChangesAndDeletion(string month, int? expected)
+    {
+        BudgetDocument[] versions = [
+            new() { MovementType = "Hogar", Amount = 20, UpdatedAt = "2026-01-04T00:00:00Z" },
+            new() { MovementType = "Hogar", Amount = 30, EffectiveMonth = "2026-02" },
+            new() { MovementType = "Hogar", Deleted = true, EffectiveMonth = "2026-04" },
+            new() { MovementType = "Hogar", Amount = 45, EffectiveMonth = "2026-05" }
+        ];
+        var result = CosmosBudgetRepository.SelectVersions(versions, month);
+        if (expected.HasValue) Assert.Equal((decimal)expected.Value, Assert.Single(result).Amount);
+        else Assert.Empty(result);
+    }
+
     [Fact]
     public void ReversingContributionReopensCompletedGoal()
     {
