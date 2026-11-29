@@ -56,11 +56,14 @@ public sealed class LocalUserAuthService : IUserAuthService
         if (string.IsNullOrWhiteSpace(password) || password.Trim().Length < 8)
             return (false, "La contraseña debe tener al menos 8 caracteres.", null);
 
+        if (IsSuperAdminEmail(normalizedEmail))
+            return (false, "Esta cuenta requiere alta administrativa.", null);
+
         var docId = BuildDocId(normalizedEmail);
         if (await TryGetByDocumentIdAsync(docId, ct) is not null)
             return (false, "Este correo ya está registrado.", null);
 
-        var isSuperAdmin = IsSuperAdminEmail(normalizedEmail);
+
         var now = DateTimeOffset.UtcNow;
         var salt = RandomNumberGenerator.GetBytes(SaltSize);
 
@@ -74,8 +77,8 @@ public sealed class LocalUserAuthService : IUserAuthService
             PasswordSalt = Convert.ToBase64String(salt),
             PasswordHash = Convert.ToBase64String(Hash(password, salt, _authOptions.PasswordPepper)),
             HashVersion = "pbkdf2-sha256-v1",
-            IsPremium = isSuperAdmin,
-            IsAdmin = isSuperAdmin,
+            IsPremium = false,
+            IsAdmin = false,
             IsDisabled = false,
             CreatedAt = now.ToString("O", CultureInfo.InvariantCulture),
             UpdatedAt = now.ToString("O", CultureInfo.InvariantCulture),

@@ -249,7 +249,7 @@ public partial class App : Application
 
 			Page destinationPage = destination switch
 			{
-				SideMenuDestination.Profile => new ProfilePage(authService, apiClient),
+				SideMenuDestination.Profile => new ProfilePage(authService, apiClient, _serviceProvider.GetRequiredService<IOfflineDataStore>(), _serviceProvider.GetRequiredService<IOfflineSyncService>()),
 				SideMenuDestination.Budgets => new BudgetsPage(apiClient, monthContext, colorService),
 				SideMenuDestination.PaymentMethods => new SettingsPage(apiClient, authService, colorService, paymentIconService, SettingsSectionMode.PaymentOnly),
 				SideMenuDestination.MovementTypes => new SettingsPage(apiClient, authService, colorService, paymentIconService, SettingsSectionMode.MovementOnly),
@@ -259,7 +259,7 @@ public partial class App : Application
 				SideMenuDestination.MoneyCoach => new MoneyCoachPage(apiClient),
 				SideMenuDestination.Goals => new GoalsPage(apiClient, authService, goalNotificationService),
 				SideMenuDestination.Obligations => new ObligationsPage(apiClient, authService, obligationNotificationService, colorService, paymentIconService),
-				_ => new ProfilePage(authService, apiClient)
+				_ => new ProfilePage(authService, apiClient, _serviceProvider.GetRequiredService<IOfflineDataStore>(), _serviceProvider.GetRequiredService<IOfflineSyncService>())
 			};
 
 			var usePageHeader = destination is SideMenuDestination.Budgets

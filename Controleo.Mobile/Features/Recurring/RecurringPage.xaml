@@ -235,6 +235,8 @@
                                 </Border>
                             </VerticalStackLayout>
                         </Grid>
+                        <Label Text="Último mes (opcional)" />
+                        <Entry x:Name="EndMonthEntry" Placeholder="AAAA-MM" MaxLength="7" SemanticProperties.Description="Último mes incluido" />
                         <HorizontalStackLayout Spacing="8">
                             <CheckBox x:Name="IsActiveCheck" IsChecked="True" />
                             <Label Text="Activo" VerticalOptions="Center" />

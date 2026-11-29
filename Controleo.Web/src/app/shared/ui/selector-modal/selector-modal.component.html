@@ -1,5 +1,5 @@
 @if (isOpen) {
-  <div class="selector-overlay" (click)="onBackdropClick($event)">
+  <dialog #dialog [attr.aria-label]="title" (cancel)="$event.preventDefault(); close.emit()" class="selector-overlay" (click)="onBackdropClick($event)">
     <article class="selector-card" [class.tile-mode]="mode === 'tiles'">
       <div class="selector-header">
         <h3>{{ title }}</h3>
@@ -29,6 +29,7 @@
             <button
               class="selector-tile"
               [class.active]="isSelected(option)"
+              [attr.aria-pressed]="isSelected(option)"
               type="button"
               [style.--tile-bg]="option.color || '#EFF3F1'"
               [style.--tile-fg]="option.textColor || '#1A2E23'"
@@ -44,6 +45,7 @@
             <button
               class="selector-option"
               [class.active]="isSelected(option)"
+              [attr.aria-pressed]="isSelected(option)"
               type="button"
               (click)="select(option.value)">
               <span>{{ option.label }}</span>
@@ -55,5 +57,5 @@
         </div>
       }
     </article>
-  </div>
+  </dialog>
 }

@@ -1,6 +1,21 @@
 <section class="register-grid">
 	<form class="form-layout" [formGroup]="form" (ngSubmit)="save()">
 		<div class="form-col">
+
+			<article class="f-card">
+				<div class="f-card-header">
+					<div class="fch-icon" style="background: var(--ac2)">💵</div>
+					<div class="fch-title">Valor del gasto</div>
+				</div>
+
+				<div class="amount-hero">
+					<div class="ah-sym">$</div>
+					<div class="ah-wrap">
+						<input class="ah-input" aria-label="Monto del gasto" inputmode="decimal" type="number" formControlName="amount" min="0.01" step="0.01" placeholder="0" (focus)="onAmountFocus($event)" (blur)="onAmountBlur($event)" />
+						<div class="ah-under"></div>
+					</div>
+				</div>
+			</article>
 			<article class="f-card">
 				<div class="f-card-header">
 					<div class="fch-icon" style="background: var(--inf2)">📅</div>
@@ -19,21 +34,6 @@
 
 			<article class="f-card">
 				<div class="f-card-header">
-					<div class="fch-icon" style="background: var(--ac2)">💵</div>
-					<div class="fch-title">Valor del gasto</div>
-				</div>
-
-				<div class="amount-hero">
-					<div class="ah-sym">$</div>
-					<div class="ah-wrap">
-						<input class="ah-input" type="number" formControlName="amount" min="0" placeholder="0" (focus)="onAmountFocus($event)" (blur)="onAmountBlur($event)" />
-						<div class="ah-under"></div>
-					</div>
-				</div>
-			</article>
-
-			<article class="f-card">
-				<div class="f-card-header">
 					<div class="fch-icon" style="background: var(--pur2)">✏️</div>
 					<div class="fch-title">Detalle del gasto</div>
 				</div>
@@ -41,8 +41,8 @@
 				<div class="f-body">
 					<div class="f-row single">
 						<div class="f-field">
-							<label class="f-label">Descripción</label>
-							<input class="f-input" type="text" formControlName="description" placeholder="¿En qué gastaste?" />
+							<label class="f-label" for="expense-description">Descripción</label>
+							<input class="f-input" id="expense-description" type="text" formControlName="description" placeholder="¿En qué gastaste?" />
 						</div>
 					</div>
 
@@ -50,17 +50,22 @@
 						<div class="f-field">
 							<label class="f-label">Tipo de movimiento</label>
 							<button class="f-input selector-trigger tile-trigger" type="button" (click)="openMovementTypeSelector()">{{ movementTypeSelectionLabel }}</button>
+                        @for (name of recentCategories; track name) { <button class="btn" type="button" (click)="form.controls.movementType.setValue(name)">{{ name }}</button> }
 						</div>
 
 						<div class="f-field">
 							<label class="f-label">Medio de pago</label>
 							<button class="f-input selector-trigger tile-trigger" type="button" (click)="openPaymentMethodSelector()">{{ paymentMethodSelectionLabel }}</button>
+                        @for (name of recentPayments; track name) { <button class="btn" type="button" (click)="form.controls.paymentMethod.setValue(name)">{{ name }}</button> }
 						</div>
 					</div>
 				</div>
 			</article>
 
-			<button class="save-btn mobile-save" type="submit" [disabled]="isSaving || form.invalid">
+			@if (form.invalid) { <p role="status">{{ missingField }}</p> }
+            @if (lastSaved && !editingId) { <button class="btn" type="button" (click)="editLast()">Editar {{ lastSaved.value.description }}</button> }
+            @if (editingId) { <p role="status">Editando el último gasto</p> }
+            <button class="save-btn mobile-save" type="submit" [disabled]="isSaving || form.invalid">
 				{{ isSaving ? 'Guardando...' : '✦  Guardar gasto' }}
 			</button>
 		</div>

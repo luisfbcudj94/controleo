@@ -8,7 +8,7 @@
 	<div class="gastos-header">
 		<div class="gh-search">
 			<span>🔍</span>
-			<input type="text" placeholder="Buscar gasto..." (input)="updateSearch($any($event.target).value)" />
+			<input type="text" [value]="searchTerm" aria-label="Buscar gasto" placeholder="Buscar gasto..." (input)="updateSearch($any($event.target).value)" />
 		</div>
 
 		<div class="gh-actions">
@@ -71,7 +71,7 @@
 		@if (isLoading) {
 			<div class="empty-row">Cargando gastos...</div>
 		} @else if (!filteredItems.length) {
-			<div class="empty-row">No hay gastos para este período.</div>
+			<div class="empty-row">@if (searchTerm || hasActiveFilters) { Ningún gasto coincide con estos filtros. <button class="btn" (click)="searchTerm = ''; clearFilters()">Limpiar filtros</button> } @else { <a href="/registrar">Registrar mi primer gasto</a> }</div>
 		} @else {
 			@for (item of filteredItems; track trackById($index, item)) {
 				<div class="et-row">
@@ -99,7 +99,7 @@
 		@if (isLoading) {
 			<article class="expense-card muted">Cargando gastos...</article>
 		} @else if (!filteredItems.length) {
-			<article class="expense-card muted">No hay gastos para este periodo.</article>
+			<article class="expense-card muted">@if (searchTerm || hasActiveFilters) { Ningún gasto coincide con estos filtros. <button class="btn" (click)="searchTerm = ''; clearFilters()">Limpiar filtros</button> } @else { <a href="/registrar">Registrar mi primer gasto</a> }</article>
 		} @else {
 			@for (item of filteredItems; track trackById($index, item)) {
 				<article class="expense-card">

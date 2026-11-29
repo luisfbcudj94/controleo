@@ -274,7 +274,7 @@ public sealed class CosmosExpenseRepository(CosmosContainerProvider p, ICatalogR
 
         var items = await CosmosHelper.QueryAsync<RecurringExpenseDocument>(
             p.Recurring,
-            new QueryDefinition("SELECT * FROM c WHERE c.userId = @uid AND c.isActive = true").WithParameter("@uid", userId),
+            new QueryDefinition("SELECT * FROM c WHERE c.userId = @uid AND c.isActive = true AND (NOT IS_DEFINED(c.docType) OR c.docType != 'obligation')").WithParameter("@uid", userId),
             ct);
 
         if (items.Count == 0)
@@ -285,6 +285,7 @@ public sealed class CosmosExpenseRepository(CosmosContainerProvider p, ICatalogR
         {
             if (string.IsNullOrWhiteSpace(rec.Id)
                 || !CosmosHelper.IsValidMonthKey(rec.StartMonth)
+                || (!string.IsNullOrEmpty(rec.EndMonth) && string.CompareOrdinal(mk, rec.EndMonth) > 0)
                 || string.CompareOrdinal(mk, rec.StartMonth) < 0)
                 continue;
 

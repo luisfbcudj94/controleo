@@ -34,6 +34,6 @@ public static class DependencyInjection
         return services;
     }
     private static string[] Norm(string[]? v, string[] fb) => (v is { Length: > 0 } ? v : fb).Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-    private static string[] DefMT() => ["Basicos para vivir","Hogar","Salidas","Imprevistos","Suscripciones","Deudas","-","Prestamo","Bienestar","Viajes","Sogamoso obra"];
-    private static string[] DefPM() => ["TC Black","TC Rappi","TD Bancolombia","TC Nu","Efectivo","Transferencia","-","Nequi"];
+    private static string[] DefMT() => ["Alimentación","Hogar","Transporte","Salud","Ocio","Otros"];
+    private static string[] DefPM() => ["Efectivo","Débito","Crédito","Transferencia"];
 }

@@ -52,6 +52,7 @@ export class RecurringPageComponent {
       paymentMethod: ['', Validators.required],
       dayOfMonth: [1, [Validators.required, Validators.min(1), Validators.max(31)]],
       startDate: [this.toInputDate(new Date()), Validators.required],
+      endMonth: [''],
       isActive: [true]
     });
 
@@ -86,6 +87,7 @@ export class RecurringPageComponent {
       paymentMethod: item.paymentMethod,
       dayOfMonth: item.dayOfMonth,
       startDate: this.resolveStartDate(item),
+      endMonth: item.endMonth ?? '',
       isActive: item.isActive
     });
   }
@@ -99,6 +101,7 @@ export class RecurringPageComponent {
       paymentMethod: this.paymentMethods[0] ?? '',
       dayOfMonth: 1,
       startDate: this.toInputDate(new Date()),
+      endMonth: '',
       isActive: true
     });
   }
@@ -110,6 +113,10 @@ export class RecurringPageComponent {
     }
 
     const raw = this.form.getRawValue();
+    if (raw.endMonth && raw.endMonth < raw.startDate.slice(0, 7)) {
+      this.notify.warning('El último mes debe coincidir con el inicio o ser posterior.');
+      return;
+    }
     const payload: RecurringExpenseUpsertRequest = {
       description: raw.description.trim(),
       amount: Number(raw.amount),
@@ -117,6 +124,7 @@ export class RecurringPageComponent {
       paymentMethod: raw.paymentMethod,
       dayOfMonth: Number(raw.dayOfMonth),
       startDate: raw.startDate,
+      endMonth: raw.endMonth || null,
       isActive: raw.isActive
     };
 

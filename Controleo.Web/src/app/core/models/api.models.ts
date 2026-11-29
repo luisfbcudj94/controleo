@@ -118,6 +118,7 @@ export interface RecurringExpenseItem {
   dayOfMonth: number;
   startDate?: string;
   startMonth?: string;
+  endMonth?: string | null;
   isActive: boolean;
 }
 
@@ -128,6 +129,7 @@ export interface RecurringExpenseUpsertRequest {
   paymentMethod: string;
   dayOfMonth: number;
   startDate: string;
+  endMonth?: string | null;
   isActive: boolean;
 }
 

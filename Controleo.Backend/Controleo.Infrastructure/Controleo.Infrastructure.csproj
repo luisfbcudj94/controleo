@@ -6,6 +6,7 @@
     <RootNamespace>Controleo.Infrastructure</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Controleo.Tests" />
     <ProjectReference Include="..\Controleo.Domain\Controleo.Domain.csproj" />
     <ProjectReference Include="..\Controleo.Application\Controleo.Application.csproj" />
   </ItemGroup>

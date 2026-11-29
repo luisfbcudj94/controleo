@@ -15,6 +15,7 @@
       </div>
       <div class="field"><label>Día de cobro</label><input type="number" min="1" max="31" formControlName="dayOfMonth" /></div>
       <div class="field"><label>Inicio</label><app-custom-date-input formControlName="startDate" /></div>
+      <div class="field"><label for="end-month">Último mes (opcional)</label><input id="end-month" type="month" formControlName="endMonth" [min]="form.controls.startDate.value.slice(0, 7)" /></div>
       <label class="field check-field"><input type="checkbox" formControlName="isActive" /> Activo</label>
 
       <div class="row-actions">

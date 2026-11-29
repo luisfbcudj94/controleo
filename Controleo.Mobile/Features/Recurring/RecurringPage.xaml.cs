@@ -306,6 +306,7 @@ public partial class RecurringPage : ContentPage
         _selectedPaymentMethod = item.PaymentMethod;
         SelectedPayLabel.Text = _paymentIconService.IconForPaymentMethod(item.PaymentMethod) + " " + item.PaymentMethod;
         DayEntry.Text = item.DayOfMonth.ToString();
+        EndMonthEntry.Text = item.EndMonth;
         _selectedStartDate = item.StartDate;
         UpdateStartDateSelectorLabel();
         IsActiveCheck.IsChecked = item.IsActive;
@@ -323,6 +324,7 @@ public partial class RecurringPage : ContentPage
         _selectedPaymentMethod = null;
         SelectedTypeLabel.Text = "Seleccionar";
         SelectedPayLabel.Text = "Seleccionar";
+        EndMonthEntry.Text = string.Empty;
         _selectedStartDate = new(DateTime.Today.Year, DateTime.Today.Month, 1);
         UpdateStartDateSelectorLabel();
         IsActiveCheck.IsChecked = true;
@@ -370,6 +372,13 @@ public partial class RecurringPage : ContentPage
             return false;
         }
 
+        var endMonth = EndMonthEntry.Text?.Trim();
+        if (!string.IsNullOrEmpty(endMonth) && (!DateOnly.TryParseExact(endMonth + "-01", "yyyy-MM-dd",
+            CultureInfo.InvariantCulture, DateTimeStyles.None, out var end) || end < normalizedStartDate.AddDays(1 - normalizedStartDate.Day)))
+        {
+            errorMessage = "Usa AAAA-MM para el último mes, igual o posterior al inicio.";
+            return false;
+        }
         request = new RecurringExpenseUpsertRequest(
             description,
             amount,
@@ -377,7 +386,7 @@ public partial class RecurringPage : ContentPage
             _selectedPaymentMethod,
             normalizedDay,
             normalizedStartDate,
-            IsActiveCheck.IsChecked);
+            IsActiveCheck.IsChecked, string.IsNullOrEmpty(endMonth) ? null : endMonth);
 
         return true;
     }
