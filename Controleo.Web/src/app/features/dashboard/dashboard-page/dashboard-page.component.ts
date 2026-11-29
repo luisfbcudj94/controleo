@@ -1,4 +1,6 @@
 import { Component } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { MonthlySummaryComponent } from '../monthly-summary.component';
 import { CommonModule } from '@angular/common';
 import { ApiService } from '../../../core/services/api.service';
 import { DashboardCategoryItem, DashboardPaymentMethodItem, ExpenseItem, MovementTypeConfig, PaymentMethodConfig } from '../../../core/models/api.models';
@@ -33,7 +35,7 @@ interface DashboardMobileRow {
 
 @Component({
   selector: 'app-dashboard-page',
-  imports: [CommonModule, SelectorModalComponent],
+  imports: [CommonModule, RouterLink, MonthlySummaryComponent, SelectorModalComponent],
   templateUrl: './dashboard-page.component.html',
   styleUrl: './dashboard-page.component.scss'
 })
@@ -49,7 +51,7 @@ export class DashboardPageComponent {
   distributionPageSize = 5;
   distributionPageNumber = 1;
   mode: 'category' | 'payment' = 'category';
-  loading = false;
+  loading = true;
   message = '';
   detailOpen = false;
   detailTitle = '';
@@ -461,13 +463,14 @@ export class DashboardPageComponent {
   }
 
   previousTotal: number | null = null;
-  largestChange = '';
-  private loadData(): void {
+  largestChange: { category: string; amount: number } | null = null;
+  loadData(): void {
+    this.message = '';
     const selected = this.selectedMonth;
     const [year, month] = selected.split('-').map(Number);
     const previous = monthKeyFromDate(new Date(year, month - 2, 1));
     this.previousTotal = null;
-    this.largestChange = '';
+    this.largestChange = null;
     this.loading = true;
 
     forkJoin({
@@ -484,7 +487,7 @@ export class DashboardPageComponent {
           const differences = new Map(previousRows.map(row => [row.movementType, -row.expenseTotal]));
           for (const row of categories) differences.set(row.movementType, (differences.get(row.movementType) ?? 0) + row.expenseTotal);
           const largest = [...differences].sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))[0];
-          if (largest && largest[1]) this.largestChange = largest[0] + ': ' + largest[1].toLocaleString('es-CO', { style: 'currency', currency: 'COP', signDisplay: 'always', maximumFractionDigits: 0 });
+          if (largest && largest[1]) this.largestChange = { category: largest[0], amount: largest[1] };
         }
         this.categoryRows = categories;
         this.paymentRows = payments;
@@ -492,6 +495,7 @@ export class DashboardPageComponent {
         this.loading = false;
       },
       error: () => {
+        if (this.selectedMonth !== selected) return;
         this.loading = false;
         this.message = 'No fue posible cargar el dashboard.';
       }
