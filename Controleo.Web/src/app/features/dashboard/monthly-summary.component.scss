@@ -1,0 +1,22 @@
+:host { display: block; min-width: 0; }
+.summary {
+  padding: clamp(1rem, 3vw, 1.75rem);
+  border: 1px solid var(--b1);
+  border-radius: var(--r);
+  background: linear-gradient(110deg, var(--ac2), var(--s1) 65%);
+  color: var(--text);
+}
+header, dl { display: flex; align-items: baseline; flex-wrap: wrap; gap: .75rem 2rem; }
+header { justify-content: space-between; }
+h2 { font-size: clamp(1rem, 2vw, 1.25rem); }
+a { font-size: .875rem; color: var(--primary-dark); font-weight: 700; text-underline-offset: .2em; }
+dl { margin-top: 1.25rem; }
+dl > div { flex: 1 1 9rem; min-width: 0; }
+dt { font-size: .85rem; }
+dd { margin-top: .25rem; font-weight: 700; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.total dd { font-size: clamp(1.6rem, 3vw, 2.25rem); line-height: 1.1; }
+.difference { display: block; font-size: .9rem; }
+@media (max-width: 600px) {
+  .total { flex-basis: 100%; }
+  header { align-items: start; gap: .4rem; flex-direction: column; }
+}

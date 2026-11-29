@@ -49,13 +49,13 @@
 					<div class="f-row">
 						<div class="f-field">
 							<label class="f-label">Tipo de movimiento</label>
-							<button class="f-input selector-trigger tile-trigger" type="button" (click)="openMovementTypeSelector()">{{ movementTypeSelectionLabel }}</button>
+							<button class="f-input selector-trigger tile-trigger" type="button" [attr.aria-label]="'Tipo de movimiento: ' + movementTypeSelectionLabel" aria-haspopup="dialog" (click)="openMovementTypeSelector()">{{ movementTypeSelectionLabel }}</button>
                         @for (name of recentCategories; track name) { <button class="btn" type="button" (click)="form.controls.movementType.setValue(name)">{{ name }}</button> }
 						</div>
 
 						<div class="f-field">
 							<label class="f-label">Medio de pago</label>
-							<button class="f-input selector-trigger tile-trigger" type="button" (click)="openPaymentMethodSelector()">{{ paymentMethodSelectionLabel }}</button>
+							<button class="f-input selector-trigger tile-trigger" type="button" [attr.aria-label]="'Medio de pago: ' + paymentMethodSelectionLabel" aria-haspopup="dialog" (click)="openPaymentMethodSelector()">{{ paymentMethodSelectionLabel }}</button>
                         @for (name of recentPayments; track name) { <button class="btn" type="button" (click)="form.controls.paymentMethod.setValue(name)">{{ name }}</button> }
 						</div>
 					</div>

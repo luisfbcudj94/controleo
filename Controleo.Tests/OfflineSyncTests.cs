@@ -21,7 +21,7 @@ public class OfflineSyncTests
         var online = Mock.Of<IConnectivityService>(c => c.IsOnline);
         var store = new Mock<IOfflineDataStore>();
         var pending = new OfflineMutation(1, OfflineMutationTypes.ExpenseDelete, """{"expenseId":"item","monthKey":"2026-11"}""", "2026-11", 7);
-        store.SetupSequence(s => s.GetPendingMutationsAsync("owner", 1, default))
+        store.SetupSequence(s => s.GetPendingMutationsAsync("owner", 1, default, It.IsAny<long>(), false))
             .ReturnsAsync(new[] { pending }).ReturnsAsync(Array.Empty<OfflineMutation>());
         using var client = new HttpClient(new Handler(status)) { BaseAddress = new Uri("https://test.invalid/") };
         using var sync = new OfflineSyncService(client, auth.Object, online, store.Object);

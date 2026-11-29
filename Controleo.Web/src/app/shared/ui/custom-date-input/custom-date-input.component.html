@@ -3,24 +3,23 @@
   [class.has-value]="hasValue"
   [class.disabled]="disabled"
   type="button"
+  [attr.aria-label]="'Fecha: ' + displayValue" aria-haspopup="dialog"
   (click)="openDateSelector()"
   [disabled]="disabled">
   <span class="date-text">{{ displayValue }}</span>
   <span class="date-actions">
-    @if (hasValue && !disabled) {
-      <span class="date-clear" (click)="clearValue($event)">✕</span>
-    }
+
     <span class="date-icon">📅</span>
   </span>
 </button>
 
 @if (calendarOpen) {
-  <div class="calendar-overlay" (click)="onBackdropClick($event)">
+  <dialog appModal aria-label="Seleccionar fecha" (cancel)="$event.preventDefault(); closeCalendar()" class="calendar-overlay" (click)="onBackdropClick($event)">
     <article class="calendar-card">
       <div class="calendar-header">
-        <button class="nav-btn" type="button" (click)="previousMonth()" [disabled]="!canGoPreviousMonth">◀</button>
+        <button class="nav-btn" type="button" aria-label="Mes anterior" (click)="previousMonth()" [disabled]="!canGoPreviousMonth">◀</button>
         <strong>{{ monthTitle }}</strong>
-        <button class="nav-btn" type="button" (click)="nextMonth()" [disabled]="!canGoNextMonth">▶</button>
+        <button class="nav-btn" type="button" aria-label="Mes siguiente" (click)="nextMonth()" [disabled]="!canGoNextMonth">▶</button>
       </div>
 
       <div class="weekdays">
@@ -36,6 +35,7 @@
           } @else {
             <button
               class="day-btn"
+              [attr.aria-label]="cell + ' de ' + monthTitle" [attr.aria-pressed]="isDaySelected(cell)"
               [class.selected]="isDaySelected(cell)"
               [class.disabled]="isDayDisabled(cell)"
               type="button"
@@ -48,8 +48,9 @@
       </div>
 
       <div class="calendar-actions">
+        @if (hasValue) { <button class="btn" type="button" (click)="clearValue($event); closeCalendar()">Quitar fecha</button> }
         <button class="btn btn-close" type="button" (click)="closeCalendar()">Cerrar</button>
       </div>
     </article>
-  </div>
+  </dialog>
 }
