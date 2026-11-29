@@ -11,7 +11,7 @@ namespace Controleo.Mobile.Core.Services;
 
 public sealed class OfflineSyncService : IOfflineSyncService, IDisposable
 {
-    private const int MaxBatchSize = 50;
+    private readonly Timer _retryTimer;
     private const int MaxRetryDelaySeconds = 60;
 
 
@@ -35,6 +35,7 @@ public sealed class OfflineSyncService : IOfflineSyncService, IDisposable
         _connectivityService = connectivityService;
         _offlineDataStore = offlineDataStore;
 
+        _retryTimer = new Timer(_ => OnConnectivityChanged(this, _connectivityService.IsOnline));
         _connectivityService.ConnectivityChanged += OnConnectivityChanged;
     }
 
@@ -47,11 +48,7 @@ public sealed class OfflineSyncService : IOfflineSyncService, IDisposable
             return;
         }
 
-        var acquired = await _syncLock.WaitAsync(0, cancellationToken);
-        if (!acquired)
-        {
-            return;
-        }
+        await _syncLock.WaitAsync(cancellationToken);
 
         try
         {
@@ -67,13 +64,29 @@ public sealed class OfflineSyncService : IOfflineSyncService, IDisposable
                 return;
             }
 
-            for (var i = 0; i < MaxBatchSize; i++)
+            long cursor = 0;
+            var blockedExpenses = new HashSet<string>(StringComparer.Ordinal);
+            while (_connectivityService.IsOnline && !_disposed)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 if (_authService.CurrentUserId != userId) break;
-                var pending = await _offlineDataStore.GetPendingMutationsAsync(userId, 1, cancellationToken);
+                var pending = await _offlineDataStore.GetPendingMutationsAsync(userId, 1, cancellationToken, cursor);
                 var mutation = pending.FirstOrDefault();
-                if (mutation is null || mutation.FailureReason is not null) break;
+                if (mutation is null) break;
+                cursor = mutation.Id;
+                var expenseId = mutation.MutationType switch
+                {
+                    OfflineMutationTypes.ExpenseCreate => TryDeserialize<OfflineExpenseCreateMutationPayload>(mutation.PayloadJson)?.LocalExpenseId,
+                    OfflineMutationTypes.ExpenseUpdate => TryDeserialize<OfflineExpenseUpdateMutationPayload>(mutation.PayloadJson)?.ExpenseId,
+                    OfflineMutationTypes.ExpenseDelete => TryDeserialize<OfflineExpenseDeleteMutationPayload>(mutation.PayloadJson)?.ExpenseId,
+                    _ => null
+                };
+                if (mutation.FailureReason is not null)
+                {
+                    if (expenseId is not null) blockedExpenses.Add(expenseId);
+                    continue;
+                }
+                if (expenseId is not null && blockedExpenses.Contains(expenseId)) continue;
 
                 bool shouldRemove;
                 try
@@ -88,12 +101,14 @@ public sealed class OfflineSyncService : IOfflineSyncService, IDisposable
                 catch (HttpRequestException ex) when (ex.StatusCode.HasValue && !ShouldRetry(ex.StatusCode.Value))
                 {
                     await _offlineDataStore.FlagMutationAsync(mutation.Id, $"La API rechazó el cambio (HTTP {(int)ex.StatusCode.Value}).", cancellationToken);
-                    break;
+                    if (expenseId is not null) blockedExpenses.Add(expenseId);
+                    continue;
                 }
                 catch (JsonException)
                 {
                     await _offlineDataStore.FlagMutationAsync(mutation.Id, "El registro requiere revisión.", cancellationToken);
-                    break;
+                    if (expenseId is not null) blockedExpenses.Add(expenseId);
+                    continue;
                 }
                 if (shouldRemove)
                 {
@@ -104,13 +119,7 @@ public sealed class OfflineSyncService : IOfflineSyncService, IDisposable
                     var nextRetryCount = mutation.RetryCount + 1;
                     await _offlineDataStore.IncrementMutationRetryAsync(mutation.Id, cancellationToken);
 
-                    // Keep operation order stable: stop the current pass when one mutation fails.
-                    var delay = GetRetryDelay(nextRetryCount);
-                    if (delay > TimeSpan.Zero)
-                    {
-                        await Task.Delay(delay, cancellationToken);
-                    }
-
+                    _retryTimer.Change(GetRetryDelay(nextRetryCount), Timeout.InfiniteTimeSpan);
                     break;
                 }
             }
@@ -342,6 +351,7 @@ public sealed class OfflineSyncService : IOfflineSyncService, IDisposable
         }
 
         _disposed = true;
+        _retryTimer.Dispose();
         _connectivityService.ConnectivityChanged -= OnConnectivityChanged;
     }
 }

@@ -364,7 +364,7 @@ public sealed class OfflineDataStore : IOfflineDataStore
         return mutation.Id;
     }
 
-    public async Task<IReadOnlyList<OfflineMutation>> GetPendingMutationsAsync(string userId, int take, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<OfflineMutation>> GetPendingMutationsAsync(string userId, int take, CancellationToken cancellationToken = default, long afterId = 0, bool rejectedOnly = false)
     {
         var normalizedUserId = NormalizeUserId(userId);
         if (string.IsNullOrWhiteSpace(normalizedUserId))
@@ -375,9 +375,9 @@ public sealed class OfflineDataStore : IOfflineDataStore
         var connection = await GetConnectionAsync(cancellationToken);
         var safeTake = Math.Clamp(take, 1, 200);
 
-        var rows = await connection.Table<MutationEntity>()
-            .Where(item => item.UserId == normalizedUserId)
-            .OrderBy(item => item.Id)
+        var query = connection.Table<MutationEntity>().Where(item => item.UserId == normalizedUserId && item.Id > afterId);
+        if (rejectedOnly) query = query.Where(item => item.FailureReason != null);
+        var rows = await query.OrderBy(item => item.Id)
             .Take(safeTake)
             .ToListAsync();
 

@@ -26,7 +26,7 @@ public interface IOfflineDataStore
     Task<IReadOnlyList<DashboardPaymentMethodItem>> GetDashboardByPaymentMethodAsync(string userId, string monthKey, CancellationToken cancellationToken = default);
 
     Task<long> EnqueueMutationAsync(string userId, string mutationType, string scopeKey, string payloadJson, CancellationToken cancellationToken = default);
-    Task<IReadOnlyList<OfflineMutation>> GetPendingMutationsAsync(string userId, int take, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<OfflineMutation>> GetPendingMutationsAsync(string userId, int take, CancellationToken cancellationToken = default, long afterId = 0, bool rejectedOnly = false);
     Task FlagMutationAsync(long id, string reason, CancellationToken cancellationToken);
     Task<bool> ReviseMutationAsync(string userId, OfflineMutation mutation, string json, CancellationToken cancellationToken);
     Task MarkMutationSucceededAsync(long mutationId, CancellationToken cancellationToken = default);

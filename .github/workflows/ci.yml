@@ -25,7 +25,7 @@ jobs:
         with:
           dotnet-version: 8.0.x
       - name: Financial workflow and offline queue tests
-        run: dotnet test Controleo.Tests/Controleo.Tests.csproj --configuration Release
+        run: dotnet test Controleo.Tests/Controleo.Tests.csproj --configuration Release --filter "Category!=Cosmos"
       - name: Publish API
         run: dotnet publish Controleo.Backend/Controleo.Api/Controleo.Api.csproj --configuration Release --output artifacts/api
       - name: Verify Functions package
@@ -93,19 +93,38 @@ jobs:
           dotnet workload install maui-android
           dotnet build Controleo.Mobile.csproj -p:TargetFrameworks=net9.0-android -f net9.0-android --configuration Debug
 
+  cosmos:
+    runs-on: windows-2022
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Verify Cosmos transactions and recurring generation
+        shell: powershell
+        run: |
+          Import-Module "$env:ProgramFiles\Azure Cosmos DB Emulator\PSModules\Microsoft.Azure.CosmosDB.Emulator"
+          $bytes = New-Object byte[] 64
+          [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+          $env:CONTROLEO_EMULATOR_KEY = [Convert]::ToBase64String($bytes)
+          Start-CosmosDbEmulator -Key $env:CONTROLEO_EMULATOR_KEY -NoUI -DefaultPartitionCount 1
+          dotnet test Controleo.Tests/Controleo.Tests.csproj --configuration Release --filter "Category=Cosmos"
+
   required:
     name: Required checks
     if: always()
-    needs: [backend, frontend, android]
+    needs: [backend, frontend, android, cosmos]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
       - name: Require all validations
         env:
+          COSMOS_RESULT: ${{ needs.cosmos.result }}
           BACKEND_RESULT: ${{ needs.backend.result }}
           ANDROID_RESULT: ${{ needs.android.result }}
           FRONTEND_RESULT: ${{ needs.frontend.result }}
         run: |
+          test "$COSMOS_RESULT" = success
           test "$BACKEND_RESULT" = success
           test "$FRONTEND_RESULT" = success
           test "$ANDROID_RESULT" = success

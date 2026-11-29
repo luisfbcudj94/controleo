@@ -19,7 +19,7 @@ public sealed class FinancialInsightsService(
     IOptions<AiBudgetOptions> aiBudgetOptions) : IFinancialInsightsService
 {
     private const int MaxRangeDays = 366;
-    private const string AlgorithmVersion = "score-v1";
+    private const string AlgorithmVersion = "score-v2";
 
     private readonly AiBudgetOptions _budgetOptions = NormalizeBudgetOptions(aiBudgetOptions.Value);
 
@@ -197,7 +197,7 @@ public sealed class FinancialInsightsService(
         var previousRange = ResolvePreviousRange(startDate, endDate);
         var previousExpenses = await LoadExpensesAsync(userId, previousRange.PreviousStartDate, previousRange.PreviousEndDate, ct);
 
-        var budgets = await budgetRepository.GetBudgetsAsync(userId, ct);
+
         var obligations = await obligationRepository.GetObligationsAsync(userId, ct);
         var profile = await userProfileRepository.GetAsync(userId, ct);
 
@@ -222,18 +222,20 @@ public sealed class FinancialInsightsService(
             ? 0m
             : Math.Round(categoryGroups[0].Amount / totalSpent, 4, MidpointRounding.AwayFromZero);
 
-        var budgetByCategory = budgets
-            .Where(item => item.Amount > 0)
-            .GroupBy(item => NormalizeLabel(item.MovementType, string.Empty), StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(group => group.Key, group => group.Sum(item => item.Amount), StringComparer.OrdinalIgnoreCase);
-
-        var scaledBudgetTotal = budgetByCategory.Count == 0
-            ? 0m
-            : Math.Round(budgetByCategory.Values.Sum() * (days / 30m), 2, MidpointRounding.AwayFromZero);
-
-        var budgetTrackedSpent = currentExpenses
-            .Where(item => budgetByCategory.ContainsKey(NormalizeLabel(item.MovementType, string.Empty)))
-            .Sum(item => item.Amount);
+        decimal scaledBudgetTotal = 0;
+        decimal budgetTrackedSpent = 0;
+        for (var month = new DateOnly(startDate.Year, startDate.Month, 1); month <= endDate; month = month.AddMonths(1))
+        {
+            var daysInMonth = DateTime.DaysInMonth(month.Year, month.Month);
+            var firstDay = Math.Max(month.DayNumber, startDate.DayNumber);
+            var lastDay = Math.Min(month.DayNumber + daysInMonth - 1, endDate.DayNumber);
+            var budgets = await budgetRepository.GetBudgetsAsync(userId, ct, month.ToString("yyyy-MM", CultureInfo.InvariantCulture));
+            var active = budgets.Where(b => b.Amount > 0).ToArray();
+            scaledBudgetTotal += active.Sum(b => b.Amount) * (lastDay - firstDay + 1) / daysInMonth;
+            var categories = active.Select(b => b.MovementType.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            budgetTrackedSpent += currentExpenses.Where(e => e.Date.DayNumber >= firstDay && e.Date.DayNumber <= lastDay
+                && categories.Contains(e.MovementType.Trim())).Sum(e => e.Amount);
+        }
 
         var budgetUtilizationRatio = scaledBudgetTotal <= 0
             ? 0m
@@ -298,7 +300,7 @@ public sealed class FinancialInsightsService(
 
         var confidence = CalculateConfidence(
             monthlyIncome,
-            budgets.Count,
+            scaledBudgetTotal > 0 ? 1 : 0,
             activeObligations.Length,
             currentExpenses.Count);
 
