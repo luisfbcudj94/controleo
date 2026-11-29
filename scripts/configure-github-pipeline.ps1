@@ -110,14 +110,14 @@ foreach ($entry in $variables.GetEnumerator()) {
 }
 
 # On this personal repository the owner is the sole repository administrator.
-# Only administrators may bypass the update restriction, and only via a PR.
+# The owner bypasses only the update restriction. Classic protection requires a PR.
 # Independent classic protection keeps CI mandatory even for that administrator.
 if ($repositoryInfo.owner.type -ne 'User') { throw 'Owner-only merge policy requires a personal repository.' }
 $ruleName = 'Owner merges via pull request'
 $rule = @{
     name = $ruleName; target = 'branch'; enforcement = 'active'
     conditions = @{ ref_name = @{ include = @('refs/heads/dev','refs/heads/main'); exclude = @() } }
-    bypass_actors = @(@{ actor_id = 5; actor_type = 'RepositoryRole'; bypass_mode = 'pull_request' })
+    bypass_actors = @(@{ actor_id = $repositoryInfo.owner.id; actor_type = 'User'; bypass_mode = 'always' })
     rules = @(@{ type = 'update' })
 }
 $existing = (Invoke-GitHub -Method GET -Path 'rulesets') | Where-Object name -eq $ruleName
