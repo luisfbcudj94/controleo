@@ -54,12 +54,21 @@ public sealed class CosmosFixture : IAsyncLifetime
 
 }
 
+public sealed class EmulatorFactAttribute : FactAttribute
+{
+    public EmulatorFactAttribute()
+    {
+        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CONTROLEO_EMULATOR_KEY")))
+            Skip = "Requires a local Cosmos emulator.";
+    }
+}
+
 [Trait("Category", "Cosmos")]
 public sealed class CosmosWorkflowTests(CosmosFixture fixture) : IClassFixture<CosmosFixture>
 {
     private CosmosContainerProvider provider => fixture.Provider;
 
-    [Fact]
+    [EmulatorFact]
     public async Task ConcurrentContributionsAndRejectedWritePreserveBalance()
     {
         const string owner = "owner";
@@ -77,7 +86,7 @@ public sealed class CosmosWorkflowTests(CosmosFixture fixture) : IClassFixture<C
         Assert.Equal(50m, (await repo.GetGoalByIdAsync(owner, goal.Id, default))!.CurrentAmount);
     }
 
-    [Fact]
+    [EmulatorFact]
     public async Task FebruaryClampsDayAndIncludesOnlyEligibleRecurringExpenses()
     {
         const string user = "user";

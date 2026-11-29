@@ -24,6 +24,7 @@ interface BudgetViewItem {
   styleUrl: './budgets-page.component.scss'
 })
 export class BudgetsPageComponent {
+  catalogState: 'loading' | 'ready' | 'error' = 'loading';
   movementTypes: string[] = [];
   movementTypeConfigs: MovementTypeConfig[] = [];
   budgets: BudgetItem[] = [];
@@ -134,15 +135,21 @@ export class BudgetsPageComponent {
   }
 
   private loadData(): void {
+    this.loadCatalog();
+    this.refreshBudgets();
+  }
+
+  loadCatalog(): void {
+    this.catalogState = 'loading';
     this.api.getCatalogs().subscribe({
       next: (catalog) => {
+        this.catalogState = 'ready';
         this.movementTypes = catalog.movementTypes;
         this.movementTypeConfigs = catalog.movementTypeConfigs ?? [];
         this.buildItems();
-      }
+      },
+      error: () => { this.catalogState = 'error'; }
     });
-
-    this.refreshBudgets();
   }
 
   private refreshBudgets(): void {

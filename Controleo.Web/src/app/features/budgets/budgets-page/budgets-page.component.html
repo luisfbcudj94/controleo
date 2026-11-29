@@ -3,7 +3,12 @@
 		<h2 class="section-title">Presupuestos por sección</h2>
         <p>Los cambios se aplican desde este mes.</p>
 
-		@if (!items.length) {
+		@if (catalogState === 'loading') {
+            <p role="status">Cargando categorías…</p>
+        } @else if (catalogState === 'error') {
+            <p role="alert">No se pudieron cargar las categorías.</p>
+            <button type="button" class="btn" (click)="loadCatalog()">Reintentar</button>
+        } @else if (!items.length) {
 			<p class="muted">Crea una categoría para asignarle su primer presupuesto.</p>
             <a href="/configuracion">Configurar categorías</a>
 		} @else {
