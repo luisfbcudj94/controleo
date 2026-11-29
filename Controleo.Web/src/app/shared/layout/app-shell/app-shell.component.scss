@@ -237,7 +237,9 @@
 
 .topbar {
 	height: 3.6rem;
-	background: #FFFFFF;
+	background:
+		repeating-linear-gradient(120deg, #245441 0 12px, #f1dda7 12px 15px, #a33846 15px 27px, #f1dda7 27px 30px)
+		top / 100% 3px no-repeat #fff;
 	border-bottom: 1px solid #DCE5DF;
 	display: flex;
 	align-items: center;
