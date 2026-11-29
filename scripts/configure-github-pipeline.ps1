@@ -85,7 +85,7 @@ foreach ($grant in @(
     @{ Role = 'Website Contributor'; Scope = $functionScope },
     @{ Role = $roleName; Scope = $staticScope }
 )) {
-    $assignments = @(Invoke-AzureJson -Arguments @('role', 'assignment', 'list', '--scope', $grant.Scope, '--all'))
+    $assignments = @(Invoke-AzureJson -Arguments @('role', 'assignment', 'list', '--scope', $grant.Scope))
     if (-not ($assignments | Where-Object { $_.principalId -eq $identity.principalId -and $_.roleDefinitionName -eq $grant.Role })) {
         $null = Invoke-AzureJson -Arguments @('role', 'assignment', 'create', '--assignee-object-id', $identity.principalId, '--assignee-principal-type', 'ServicePrincipal', '--role', $grant.Role, '--scope', $grant.Scope)
     }
