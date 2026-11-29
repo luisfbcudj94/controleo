@@ -8,5 +8,6 @@ public sealed record RecurringExpenseItem(
     string PaymentMethod,
     int DayOfMonth,
     DateOnly StartDate,
-    bool IsActive
+    bool IsActive,
+    string? EndMonth = null
 );

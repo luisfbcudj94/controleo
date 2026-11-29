@@ -218,14 +218,12 @@ public partial class ExpensesPage : ContentPage
     {
         if (_selectedExpense is null)
         {
-            ResetEditInputs();
             await StyledResultModalPage.ShowAsync(this, false, "No se pudo editar", "Selecciona un gasto para editar.");
             return;
         }
 
         if (!MoneyFormatHelper.TryParse(EditAmountEntry.Text, out var amount))
         {
-            ResetEditInputs();
             await StyledResultModalPage.ShowAsync(this, false, "No se pudo editar", "El valor debe ser numérico.");
             return;
         }
@@ -233,7 +231,6 @@ public partial class ExpensesPage : ContentPage
         if (string.IsNullOrWhiteSpace(EditDescriptionEntry.Text) || amount == 0 ||
             string.IsNullOrWhiteSpace(_editSelectedMovementType) || string.IsNullOrWhiteSpace(_editSelectedPaymentMethod))
         {
-            ResetEditInputs();
             await StyledResultModalPage.ShowAsync(this, false, "No se pudo editar", "Completa todos los campos y usa un valor diferente de cero.");
             return;
         }
@@ -261,10 +258,7 @@ public partial class ExpensesPage : ContentPage
                 EditPanel.IsVisible = false;
                 _selectedExpense = null;
             }
-            else
-            {
-                ResetEditInputs();
-            }
+
         }
         finally
         {

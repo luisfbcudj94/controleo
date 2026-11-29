@@ -27,6 +27,8 @@ public interface IOfflineDataStore
 
     Task<long> EnqueueMutationAsync(string userId, string mutationType, string scopeKey, string payloadJson, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<OfflineMutation>> GetPendingMutationsAsync(string userId, int take, CancellationToken cancellationToken = default);
+    Task FlagMutationAsync(long id, string reason, CancellationToken cancellationToken);
+    Task<bool> ReviseMutationAsync(string userId, OfflineMutation mutation, string json, CancellationToken cancellationToken);
     Task MarkMutationSucceededAsync(long mutationId, CancellationToken cancellationToken = default);
     Task IncrementMutationRetryAsync(long mutationId, CancellationToken cancellationToken = default);
     Task<bool> TryDropPendingCreateMutationAsync(string userId, string monthKey, string localExpenseId, CancellationToken cancellationToken = default);

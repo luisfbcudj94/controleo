@@ -1,23 +1,58 @@
-using System.Globalization; using System.Net; using Controleo.Domain.Common; using Controleo.Domain.Entities; using Controleo.Domain.Interfaces; using Microsoft.Azure.Cosmos;
+using System.Globalization;
+using Controleo.Domain.Common;
+using Controleo.Domain.Entities;
+using Controleo.Domain.Interfaces;
+using Microsoft.Azure.Cosmos;
+
 namespace Controleo.Infrastructure.Persistence;
 public sealed class CosmosBudgetRepository(CosmosContainerProvider p) : IBudgetRepository
 {
-    public async Task<IReadOnlyList<BudgetItem>> GetBudgetsAsync(string userId, CancellationToken ct)
+    public async Task<IReadOnlyList<BudgetItem>> GetBudgetsAsync(string userId, CancellationToken ct, string? month = null)
     {
         var data = await CosmosHelper.QueryAsync<BudgetDocument>(p.Budgets, new QueryDefinition("SELECT * FROM c WHERE c.userId = @uid").WithParameter("@uid", userId), ct);
-        return data.Where(d => !string.IsNullOrWhiteSpace(d.MovementType)).Select(d => new BudgetItem(d.MovementType, d.Amount, CosmosHelper.ParseDateTimeOffset(d.UpdatedAt, DateTimeOffset.UtcNow))).GroupBy(b => b.MovementType, StringComparer.OrdinalIgnoreCase).Select(g => g.OrderByDescending(b => b.UpdatedAt).First()).OrderBy(b => b.MovementType).ToArray();
+        var selected = month ?? DateTime.UtcNow.ToString("yyyy-MM", CultureInfo.InvariantCulture);
+        return SelectVersions(data, selected);
     }
-    public async Task<OperationResult> UpsertBudgetAsync(string userId, string mt, decimal amount, CancellationToken ct)
+
+    internal static IReadOnlyList<BudgetItem> SelectVersions(IEnumerable<BudgetDocument> data, string month)
     {
-        if (string.IsNullOrWhiteSpace(mt)) return new OperationResult(false, "La sección es requerida.");
-        try { var n = mt.Trim(); var doc = new BudgetDocument { Id = BuildKey(userId, n), UserId = userId, MovementType = n, Amount = amount, UpdatedAt = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture) }; await p.Budgets.UpsertItemAsync(doc, new PartitionKey(doc.MovementType), cancellationToken: ct); return new OperationResult(true, "Presupuesto guardado."); }
-        catch (Exception ex) { return new OperationResult(false, $"Error: {ex.Message}"); }
+        return data.Where(d => !string.IsNullOrWhiteSpace(d.MovementType))
+            .Select(d => new { Doc = d, From = d.EffectiveMonth ?? (d.UpdatedAt?.Length >= 7 ? d.UpdatedAt[..7] : "0001-01") })
+            .Where(x => string.CompareOrdinal(x.From, month) <= 0)
+            .GroupBy(x => x.Doc.MovementType, StringComparer.OrdinalIgnoreCase)
+            .Select(g => g.OrderByDescending(x => x.From, StringComparer.Ordinal)
+                .ThenByDescending(x => x.Doc.EffectiveMonth != null)
+                .ThenByDescending(x => x.Doc.UpdatedAt, StringComparer.Ordinal)
+                .First().Doc)
+            .Where(d => !d.Deleted)
+            .Select(d => new BudgetItem(d.MovementType, d.Amount, CosmosHelper.ParseDateTimeOffset(d.UpdatedAt, DateTimeOffset.MinValue)))
+            .OrderBy(b => b.MovementType).ToArray();
     }
-    public async Task<OperationResult> DeleteBudgetAsync(string userId, string mt, CancellationToken ct)
+    public Task<OperationResult> UpsertBudgetAsync(string userId, string mt, decimal amount, CancellationToken ct)
+        => WriteVersionAsync(userId, mt, amount, false, ct);
+
+    public Task<OperationResult> DeleteBudgetAsync(string userId, string mt, CancellationToken ct)
+        => WriteVersionAsync(userId, mt, 0m, true, ct);
+
+    private async Task<OperationResult> WriteVersionAsync(string userId, string mt, decimal amount, bool deleted, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(mt)) return new OperationResult(false, "La sección es requerida.");
-        try { var n = mt.Trim(); var k = BuildKey(userId, n); try { await p.Budgets.DeleteItemAsync<BudgetDocument>(k, new PartitionKey(n), cancellationToken: ct); } catch (CosmosException ex) when (ex.StatusCode == HttpStatusCode.NotFound) { } var legacy = await CosmosHelper.QueryAsync<BudgetIdentity>(p.Budgets, new QueryDefinition("SELECT c.id, c.movementType FROM c WHERE c.movementType = @mt AND c.userId = @uid").WithParameter("@mt", n).WithParameter("@uid", userId), ct); foreach (var i in legacy.Where(i => !string.IsNullOrWhiteSpace(i.Id) && !string.Equals(i.Id, k))) await p.Budgets.DeleteItemAsync<BudgetDocument>(i.Id!, new PartitionKey(i.MovementType!), cancellationToken: ct); return new OperationResult(true, "Presupuesto eliminado."); }
-        catch (Exception ex) { return new OperationResult(false, $"Error: {ex.Message}"); }
+        if (string.IsNullOrWhiteSpace(mt)) return new OperationResult(false, "La categoría es requerida.");
+        var name = mt.Trim();
+        var now = DateTimeOffset.UtcNow;
+        var month = now.ToString("yyyy-MM", CultureInfo.InvariantCulture);
+        var document = new BudgetDocument {
+            Id = BuildKey(userId, name) + "-" + month, UserId = userId, MovementType = name,
+            EffectiveMonth = month, Deleted = deleted, Amount = amount, UpdatedAt = now.ToString("O")
+        };
+        try
+        {
+            await p.Budgets.UpsertItemAsync(document, new PartitionKey(name), cancellationToken: ct);
+        }
+        catch (CosmosException)
+        {
+            return new OperationResult(false, "No se pudo guardar el presupuesto. Intenta de nuevo.");
+        }
+        return new OperationResult(true, deleted ? "Presupuesto eliminado." : "Presupuesto guardado.");
     }
     private static string BuildKey(string uid, string mt) => $"{uid.Trim().Replace("/","_").ToLowerInvariant()}-budget-{mt.Trim().Replace("/","_").ToLowerInvariant()}";
 }

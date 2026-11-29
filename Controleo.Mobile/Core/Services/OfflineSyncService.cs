@@ -13,7 +13,7 @@ public sealed class OfflineSyncService : IOfflineSyncService, IDisposable
 {
     private const int MaxBatchSize = 50;
     private const int MaxRetryDelaySeconds = 60;
-    private const int MaxRetryCount = 8;
+
 
     private readonly HttpClient _httpClient;
     private readonly IAuthService _authService;
@@ -67,12 +67,34 @@ public sealed class OfflineSyncService : IOfflineSyncService, IDisposable
                 return;
             }
 
-            var pendingMutations = await _offlineDataStore.GetPendingMutationsAsync(userId, MaxBatchSize, cancellationToken);
-            foreach (var mutation in pendingMutations)
+            for (var i = 0; i < MaxBatchSize; i++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                if (_authService.CurrentUserId != userId) break;
+                var pending = await _offlineDataStore.GetPendingMutationsAsync(userId, 1, cancellationToken);
+                var mutation = pending.FirstOrDefault();
+                if (mutation is null || mutation.FailureReason is not null) break;
 
-                var shouldRemove = await ExecuteMutationAsync(userId, mutation, cancellationToken);
+                bool shouldRemove;
+                try
+                {
+                    shouldRemove = await ExecuteMutationAsync(userId, mutation, cancellationToken);
+                }
+                catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+                {
+                    if (_authService.CurrentUserId == userId) await _authService.SignOutAsync(cancellationToken);
+                    break;
+                }
+                catch (HttpRequestException ex) when (ex.StatusCode.HasValue && !ShouldRetry(ex.StatusCode.Value))
+                {
+                    await _offlineDataStore.FlagMutationAsync(mutation.Id, $"La API rechazó el cambio (HTTP {(int)ex.StatusCode.Value}).", cancellationToken);
+                    break;
+                }
+                catch (JsonException)
+                {
+                    await _offlineDataStore.FlagMutationAsync(mutation.Id, "El registro requiere revisión.", cancellationToken);
+                    break;
+                }
                 if (shouldRemove)
                 {
                     await _offlineDataStore.MarkMutationSucceededAsync(mutation.Id, cancellationToken);
@@ -80,17 +102,6 @@ public sealed class OfflineSyncService : IOfflineSyncService, IDisposable
                 else
                 {
                     var nextRetryCount = mutation.RetryCount + 1;
-                    if (nextRetryCount >= MaxRetryCount)
-                    {
-                        await _offlineDataStore.AddDeadLetterMutationAsync(
-                            userId,
-                            mutation,
-                            $"Mutation retry limit reached ({nextRetryCount}/{MaxRetryCount}).",
-                            cancellationToken);
-                        await _offlineDataStore.MarkMutationSucceededAsync(mutation.Id, cancellationToken);
-                        continue;
-                    }
-
                     await _offlineDataStore.IncrementMutationRetryAsync(mutation.Id, cancellationToken);
 
                     // Keep operation order stable: stop the current pass when one mutation fails.
@@ -142,18 +153,14 @@ public sealed class OfflineSyncService : IOfflineSyncService, IDisposable
                 OfflineMutationTypes.ExpenseCreate => await ExecuteExpenseCreateAsync(userId, mutation.PayloadJson, cancellationToken),
                 OfflineMutationTypes.ExpenseUpdate => await ExecuteExpenseUpdateAsync(mutation.PayloadJson, cancellationToken),
                 OfflineMutationTypes.ExpenseDelete => await ExecuteExpenseDeleteAsync(mutation.PayloadJson, cancellationToken),
-                _ => true
+                _ => throw new JsonException()
             };
         }
-        catch (HttpRequestException)
+        catch (HttpRequestException ex) when (!ex.StatusCode.HasValue || ShouldRetry(ex.StatusCode.Value))
         {
             return false;
         }
-        catch (TaskCanceledException)
-        {
-            return false;
-        }
-        catch
+        catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             return false;
         }
@@ -164,19 +171,17 @@ public sealed class OfflineSyncService : IOfflineSyncService, IDisposable
         var payload = TryDeserialize<OfflineExpenseCreateMutationPayload>(payloadJson);
         if (payload?.Request is null)
         {
-            return true;
+            throw new JsonException();
         }
 
         var createRequest = payload.Request with { ClientMutationId = ResolveClientMutationId(payload.Request.ClientMutationId, payload.LocalExpenseId) };
         using var request = CreateExpenseJsonRequest(HttpMethod.Post, "api/expenses", createRequest);
-        var response = await _httpClient.SendAsync(request, cancellationToken);
-        if (!response.IsSuccessStatusCode)
-        {
-            return !ShouldRetry(response.StatusCode);
-        }
+        using var response = await _httpClient.SendAsync(request, cancellationToken);
+        response.EnsureSuccessStatusCode();
 
         var result = await response.Content.ReadFromJsonAsync<SaveExpenseResult>(cancellationToken: cancellationToken);
         var serverExpenseId = ResolveExpenseId(result);
+        if (string.IsNullOrWhiteSpace(serverExpenseId)) return false;
         if (!string.IsNullOrWhiteSpace(serverExpenseId)
             && !string.IsNullOrWhiteSpace(payload.LocalExpenseId)
             && !string.Equals(serverExpenseId, payload.LocalExpenseId, StringComparison.Ordinal))
@@ -192,7 +197,7 @@ public sealed class OfflineSyncService : IOfflineSyncService, IDisposable
         var payload = TryDeserialize<OfflineExpenseUpdateMutationPayload>(payloadJson);
         if (payload?.Request is null || string.IsNullOrWhiteSpace(payload.ExpenseId))
         {
-            return true;
+            throw new JsonException();
         }
 
         if (IsOfflineLocalId(payload.ExpenseId))
@@ -201,8 +206,9 @@ public sealed class OfflineSyncService : IOfflineSyncService, IDisposable
         }
 
         using var request = CreateExpenseJsonRequest(HttpMethod.Put, $"api/expenses/{Uri.EscapeDataString(payload.ExpenseId)}", payload.Request);
-        var response = await _httpClient.SendAsync(request, cancellationToken);
-        return response.IsSuccessStatusCode || !ShouldRetry(response.StatusCode);
+        using var response = await _httpClient.SendAsync(request, cancellationToken);
+        response.EnsureSuccessStatusCode();
+        return true;
     }
 
     private async Task<bool> ExecuteExpenseDeleteAsync(string payloadJson, CancellationToken cancellationToken)
@@ -210,7 +216,7 @@ public sealed class OfflineSyncService : IOfflineSyncService, IDisposable
         var payload = TryDeserialize<OfflineExpenseDeleteMutationPayload>(payloadJson);
         if (payload is null || string.IsNullOrWhiteSpace(payload.ExpenseId))
         {
-            return true;
+            throw new JsonException();
         }
 
         if (IsOfflineLocalId(payload.ExpenseId))
@@ -218,8 +224,10 @@ public sealed class OfflineSyncService : IOfflineSyncService, IDisposable
             return false;
         }
 
-        var response = await _httpClient.DeleteAsync($"api/expenses/{Uri.EscapeDataString(payload.ExpenseId)}", cancellationToken);
-        return response.IsSuccessStatusCode || !ShouldRetry(response.StatusCode);
+        using var response = await _httpClient.DeleteAsync($"api/expenses/{Uri.EscapeDataString(payload.ExpenseId)}", cancellationToken);
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return true;
+        response.EnsureSuccessStatusCode();
+        return true;
     }
 
     private static bool ShouldRetry(System.Net.HttpStatusCode statusCode)

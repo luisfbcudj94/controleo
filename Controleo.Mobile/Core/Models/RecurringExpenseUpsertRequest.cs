@@ -7,5 +7,6 @@ public sealed record RecurringExpenseUpsertRequest(
     string PaymentMethod,
     int DayOfMonth,
     DateOnly StartDate,
-    bool IsActive
+    bool IsActive,
+    string? EndMonth = null
 );

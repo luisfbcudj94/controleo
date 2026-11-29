@@ -8,9 +8,18 @@
 	@if (loading) {
 		<article class="card"><p class="muted">Cargando dashboard...</p></article>
 	} @else if (!categoryRows.length && !paymentRows.length) {
-		<article class="card"><p class="muted">Sin datos para este mes.</p></article>
+		<article class="card"><p class="muted">Sin datos para este mes.</p><a href="/registrar">Registrar mi primer gasto</a></article>
 	} @else {
-		<div class="mobile-dashboard-layout">
+		<article class="card">
+            <strong>Resumen de {{ monthLabelText }}</strong>
+            <p>Gasto total: {{ totalSpent | currency:'COP':'symbol-narrow':'1.0-0' }}</p>
+            @if (previousTotal !== null) {
+                <p>Mes anterior: {{ previousTotal | currency:'COP':'symbol-narrow':'1.0-0' }}</p>
+                @if (largestChange) { <p>Mayor cambio por categoría: {{ largestChange }}</p> }
+            } @else { <p>Sin datos del mes anterior para comparar.</p> }
+            <a href="/presupuestos">Ajustar presupuestos</a>
+        </article>
+        <div class="mobile-dashboard-layout">
 			<article class="mobile-overview-card">
 				<div class="mode-switch mobile-mode-switch">
 					<button class="mode-btn" type="button" [class.active]="mode === 'category'" (click)="setMode('category')">Categorías</button>
@@ -60,7 +69,7 @@
 
 				<div class="mobile-mini-kpis">
 					<article class="mobile-mini-card">
-						<div class="mk-label">Disponible</div>
+						<div class="mk-label">Presupuesto por usar</div>
 						<div class="mk-value" [style.color]="available >= 0 ? 'var(--teal)' : 'var(--danger)'">${{ available | number:'1.0-0' }}</div>
 					</article>
 					<article class="mobile-mini-card">
@@ -68,8 +77,8 @@
 						<div class="mk-value" style="color: var(--text)">${{ totalBudget | number:'1.0-0' }}</div>
 					</article>
 					<article class="mobile-mini-card">
-						<div class="mk-label">Gastado</div>
-						<div class="mk-value" style="color: var(--danger)">${{ totalSpentFromBudget | number:'1.0-0' }}</div>
+						<small>Sin presupuesto: ${{ totalSpent - totalSpentFromBudget | number:'1.0-0' }}</small><div class="mk-label">Gasto total del mes</div>
+						<div class="mk-value" style="color: var(--danger)">${{ totalSpent | number:'1.0-0' }}</div>
 					</article>
 				</div>
 			</article>
@@ -135,7 +144,7 @@
 						<div class="kpi-icon" style="background: var(--tea2)">🏦</div>
 					</div>
 					<div class="kpi-val" [style.color]="available >= 0 ? 'var(--teal)' : 'var(--danger)'">${{ available | number:'1.0-0' }}</div>
-					<div class="kpi-lbl">Disponible</div>
+					<div class="kpi-lbl">Presupuesto por usar</div>
 				</article>
 
 				<article class="kpi-card">
@@ -184,7 +193,7 @@
 						<div class="ds-row">
 							<div class="ds-left">
 								<div class="ds-dot" style="background: var(--teal)"></div>
-								<div class="ds-name">Disponible</div>
+								<div class="ds-name">Presupuesto por usar</div>
 							</div>
 							<div class="ds-val" [style.color]="available >= 0 ? 'var(--teal)' : 'var(--danger)'">${{ available | number:'1.0-0' }}</div>
 						</div>

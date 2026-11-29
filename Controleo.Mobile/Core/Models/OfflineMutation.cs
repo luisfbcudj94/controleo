@@ -5,5 +5,6 @@ public sealed record OfflineMutation(
     string MutationType,
     string PayloadJson,
     string ScopeKey,
-    int RetryCount
+    int RetryCount,
+    string? FailureReason = null
 );

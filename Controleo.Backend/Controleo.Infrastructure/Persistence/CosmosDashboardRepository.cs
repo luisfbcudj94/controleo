@@ -4,7 +4,7 @@ public sealed class CosmosDashboardRepository(ICatalogRepository catalogRepo, IB
 {
     public async Task<IReadOnlyList<DashboardCategoryItem>> GetDashboardByCategoryAsync(string userId, string mk, CancellationToken ct)
     {
-        var catalog = await catalogRepo.GetCatalogsAsync(userId, ct); var budgets = await budgetRepo.GetBudgetsAsync(userId, ct); var expenses = await expenseRepo.GetExpensesAsync(userId, mk, ct);
+        var catalog = await catalogRepo.GetCatalogsAsync(userId, ct); var budgets = await budgetRepo.GetBudgetsAsync(userId, ct, mk); var expenses = await expenseRepo.GetExpensesAsync(userId, mk, ct);
         var bMap = budgets.ToDictionary(b => b.MovementType, b => b.Amount, StringComparer.OrdinalIgnoreCase);
         var eMap = expenses.GroupBy(e => e.MovementType, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.Sum(e => e.Amount), StringComparer.OrdinalIgnoreCase);
         var all = catalog.MovementTypes.Concat(bMap.Keys).Concat(eMap.Keys).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();

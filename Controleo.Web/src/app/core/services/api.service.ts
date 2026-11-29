@@ -69,8 +69,8 @@ export class ApiService {
     );
   }
 
-  saveExpense(request: ExpenseEntryRequest): Observable<OperationResult> {
-    return this.http.post<OperationResult>(`${this.baseUrl}/api/expenses`, request);
+  saveExpense(request: ExpenseEntryRequest): Observable<OperationResult & { expenseId?: string }> {
+    return this.http.post<OperationResult & { expenseId?: string }>(`${this.baseUrl}/api/expenses`, request);
   }
 
   updateExpense(id: string, request: ExpenseEntryRequest): Observable<OperationResult> {

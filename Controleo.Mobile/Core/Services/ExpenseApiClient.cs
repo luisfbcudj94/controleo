@@ -45,29 +45,8 @@ public sealed class ExpenseApiClient : IExpenseApiClient
     }
 
     private static readonly ExpenseCatalog FallbackCatalog = new(
-    [
-        "Basicos para vivir",
-        "Hogar",
-        "Salidas",
-        "Imprevistos",
-        "Suscripciones",
-        "Deudas",
-        "-",
-        "Prestamo",
-        "Bienestar",
-        "Viajes",
-        "Sogamoso obra"
-    ],
-    [
-        "TC Black",
-        "TC Rappi",
-        "TD Bancolombia",
-        "TC Nu",
-        "Efectivo",
-        "Transferencia",
-        "-",
-        "Nequi"
-    ]);
+        ["Alimentación","Hogar","Transporte","Salud","Ocio","Otros"],
+        ["Efectivo","Débito","Crédito","Transferencia"]);
 
     public void ClearAllCaches()
     {
@@ -698,7 +677,7 @@ public sealed class ExpenseApiClient : IExpenseApiClient
                     item.PaymentMethod ?? string.Empty,
                     item.DayOfMonth,
                     ResolveRecurringStartDate(item.StartDate, item.StartMonth, item.DayOfMonth),
-                    item.IsActive))
+                    item.IsActive, item.EndMonth))
                 .ToArray();
         }
         catch
@@ -737,7 +716,7 @@ public sealed class ExpenseApiClient : IExpenseApiClient
                     item.PaymentMethod ?? string.Empty,
                     item.DayOfMonth,
                     ResolveRecurringStartDate(item.StartDate, item.StartMonth, item.DayOfMonth),
-                    item.IsActive))
+                    item.IsActive, item.EndMonth))
                 .ToArray();
 
             var totalPages = data.TotalPages <= 0 ? 1 : data.TotalPages;
@@ -1674,6 +1653,7 @@ public sealed class ExpenseApiClient : IExpenseApiClient
         int DayOfMonth,
         DateOnly? StartDate,
         string? StartMonth,
+        string? EndMonth,
         bool IsActive);
 
     private sealed record PagedRecurringResponse(
@@ -2116,7 +2096,7 @@ public sealed class ExpenseApiClient : IExpenseApiClient
             ["paymentMethod"] = request.PaymentMethod,
             ["dayOfMonth"] = request.DayOfMonth,
             ["startMonth"] = request.StartDate.ToString("yyyy-MM", CultureInfo.InvariantCulture),
-            ["endMonth"] = null,
+            ["endMonth"] = request.EndMonth,
             ["startDate"] = request.StartDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             ["endDate"] = null,
             ["isActive"] = request.IsActive
