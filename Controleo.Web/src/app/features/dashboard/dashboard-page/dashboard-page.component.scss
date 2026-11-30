@@ -881,3 +881,18 @@
     padding: 0.42rem 0.46rem;
   }
 }
+
+.unbudgeted-spend {
+  justify-self: end;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: .35rem .75rem;
+  margin: 0;
+  padding: .35rem .85rem;
+  border-radius: 1rem;
+  background: var(--amb2);
+  color: var(--text);
+  font-size: .85rem;
+  font-variant-numeric: tabular-nums;
+}

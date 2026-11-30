@@ -44,7 +44,7 @@
 
         <Border Grid.Row="3" Padding="10" StrokeShape="RoundRectangle 18" StrokeThickness="0"
                 BackgroundColor="{StaticResource White}">
-            <Grid RowDefinitions="Auto,Auto" RowSpacing="10">
+            <Grid RowDefinitions="Auto,Auto,Auto" RowSpacing="10">
                 <Grid Grid.Row="0" ColumnDefinitions="*,*" ColumnSpacing="8">
                     <VerticalStackLayout Spacing="4" HorizontalOptions="Center">
                         <Grid WidthRequest="140" HeightRequest="140">
@@ -117,6 +117,10 @@
                         </VerticalStackLayout>
                     </Border>
                 </Grid>
+                <Border Grid.Row="2" HorizontalOptions="End" StrokeThickness="0" Padding="10,4"
+                        StrokeShape="RoundRectangle 12" BackgroundColor="{StaticResource AppSurface2}">
+                    <Label x:Name="UnbudgetedSpendLabel" FontSize="12" TextColor="{StaticResource AppText}" />
+                </Border>
             </Grid>
         </Border>
 

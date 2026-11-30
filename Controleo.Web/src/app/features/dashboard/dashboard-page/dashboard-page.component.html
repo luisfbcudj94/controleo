@@ -12,7 +12,7 @@
     } @else if (!categoryRows.length && !paymentRows.length) {
 		<article class="card"><p class="muted">Sin datos para este mes.</p><a routerLink="/registrar">Registrar mi primer gasto</a></article>
 	} @else {
-        <app-monthly-summary [month]="monthLabelText" [total]="totalSpent" [previous]="previousTotal" [change]="largestChange" />
+        <p class="unbudgeted-spend"><span>Gastado sin presupuesto</span><strong>${{ unbudgetedSpend | number:'1.0-0' }}</strong></p>
         <div class="mobile-dashboard-layout">
 			<article class="mobile-overview-card">
 				<div class="mode-switch mobile-mode-switch">
@@ -63,7 +63,7 @@
 
 				<div class="mobile-mini-kpis">
 					<article class="mobile-mini-card">
-						<div class="mk-label">Presupuesto por usar</div>
+						<div class="mk-label">Disponible</div>
 						<div class="mk-value" [style.color]="available >= 0 ? 'var(--teal)' : 'var(--danger)'">${{ available | number:'1.0-0' }}</div>
 					</article>
 					<article class="mobile-mini-card">
@@ -71,8 +71,8 @@
 						<div class="mk-value" style="color: var(--text)">${{ totalBudget | number:'1.0-0' }}</div>
 					</article>
 					<article class="mobile-mini-card">
-						<small>Sin presupuesto: ${{ totalSpent - totalSpentFromBudget | number:'1.0-0' }}</small><div class="mk-label">Gasto total del mes</div>
-						<div class="mk-value" style="color: var(--danger)">${{ totalSpent | number:'1.0-0' }}</div>
+						<div class="mk-label">Gastado</div>
+						<div class="mk-value" style="color: var(--danger)">${{ totalSpentFromBudget | number:'1.0-0' }}</div>
 					</article>
 				</div>
 			</article>
@@ -138,7 +138,7 @@
 						<div class="kpi-icon" style="background: var(--tea2)">🏦</div>
 					</div>
 					<div class="kpi-val" [style.color]="available >= 0 ? 'var(--teal)' : 'var(--danger)'">${{ available | number:'1.0-0' }}</div>
-					<div class="kpi-lbl">Presupuesto por usar</div>
+					<div class="kpi-lbl">Disponible</div>
 				</article>
 
 				<article class="kpi-card">
@@ -187,7 +187,7 @@
 						<div class="ds-row">
 							<div class="ds-left">
 								<div class="ds-dot" style="background: var(--teal)"></div>
-								<div class="ds-name">Presupuesto por usar</div>
+								<div class="ds-name">Disponible</div>
 							</div>
 							<div class="ds-val" [style.color]="available >= 0 ? 'var(--teal)' : 'var(--danger)'">${{ available | number:'1.0-0' }}</div>
 						</div>

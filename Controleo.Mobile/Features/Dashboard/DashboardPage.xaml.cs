@@ -154,6 +154,8 @@ public partial class DashboardPage : ContentPage
         BudgetSummaryLabel.Text = $"{FormatCompactCurrency(spentFromBudget)} / {FormatCompactCurrency(totalBudget)}";
         AvailableSummaryLabel.Text = $"${availableBudget:N0}";
         TotalBudgetSummaryLabel.Text = $"${totalBudget:N0}";
+        var unbudgeted = data.Where(item => item.BudgetTotal <= 0).Sum(item => item.ExpenseTotal);
+        UnbudgetedSpendLabel.Text = $"Gastado sin presupuesto  ${unbudgeted:N0}";
         SpentSummaryLabel.Text = $"${spentFromBudget:N0}";
     }
 
