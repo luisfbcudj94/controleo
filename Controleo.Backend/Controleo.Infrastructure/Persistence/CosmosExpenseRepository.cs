@@ -116,8 +116,8 @@ public sealed class CosmosExpenseRepository(CosmosContainerProvider p, ICatalogR
                 matches.Length, matches.Sum(e => e.Amount), pages, page > 1, page < pages);
         }
 
-        // One read serves small months, including older records without an ISO date.
-        const int probeSize = 51;
+        // Below roughly 500 matching items, a single partition read costs less than separate totals and boundary queries.
+        const int probeSize = 513;
         var probe = await CosmosHelper.QueryAsync<ExpenseDocument>(p.Expenses,
             Query(search is null ? $"SELECT TOP {probeSize} *" : "SELECT *"), ct, partition);
         if (probe.Count < probeSize || search is not null) return PageInMemory(probe);
