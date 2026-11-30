@@ -8,7 +8,7 @@ public interface ISavingsGoalRepository
     Task<OperationResult> CreateGoalAsync(string userId, string name, string icon, decimal targetAmount, DateOnly targetDate, string priority, CancellationToken ct);
     Task<OperationResult> UpdateGoalAsync(string userId, string goalId, string name, string icon, decimal targetAmount, DateOnly targetDate, string priority, string status, CancellationToken ct);
     Task<OperationResult> DeleteGoalAsync(string userId, string goalId, CancellationToken ct);
-    Task<IReadOnlyList<GoalContribution>> GetContributionsAsync(string userId, string goalId, CancellationToken ct);
+    Task<IReadOnlyList<GoalContribution>> GetContributionsAsync(string userId, string? goalId, CancellationToken ct);
     Task<OperationResult> AddContributionAsync(string userId, string goalId, decimal amount, DateOnly date, string? note, CancellationToken ct);
     Task<OperationResult> DeleteContributionAsync(string userId, string goalId, string contributionId, CancellationToken ct);
 }

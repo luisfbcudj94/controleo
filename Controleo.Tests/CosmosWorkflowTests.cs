@@ -1,3 +1,4 @@
+using Controleo.Domain.Common;
 using Controleo.Domain.Entities;
 using Controleo.Domain.Interfaces;
 using Controleo.Infrastructure.Options;
@@ -19,6 +20,17 @@ public sealed class CosmosFixture : IAsyncLifetime
     };
     private CosmosClient client = null!;
     private Database database = null!;
+    public ChargeMeter Meter { get; } = new();
+    public sealed class ChargeMeter : RequestHandler
+    {
+        public double Total { get; private set; }
+        public override async Task<ResponseMessage> SendAsync(RequestMessage request, CancellationToken cancellationToken)
+        {
+            var result = await base.SendAsync(request, cancellationToken);
+            Total += result.Headers.RequestCharge;
+            return result;
+        }
+    }
     public CosmosContainerProvider Provider { get; private set; } = null!;
     public async Task InitializeAsync()
     {
@@ -43,7 +55,9 @@ public sealed class CosmosFixture : IAsyncLifetime
                 }
             }
         }
-        Provider = new CosmosContainerProvider(Options.Create(options));
+        var settings = new CosmosClientOptions { SerializerOptions = new CosmosSerializationOptions { PropertyNamingPolicy = CosmosPropertyNamingPolicy.CamelCase } };
+        settings.CustomHandlers.Add(Meter);
+        Provider = new CosmosContainerProvider(Options.Create(options), settings);
     }
 
     public async Task DisposeAsync()
@@ -67,6 +81,55 @@ public sealed class EmulatorFactAttribute : FactAttribute
 public sealed class CosmosWorkflowTests(CosmosFixture fixture) : IClassFixture<CosmosFixture>
 {
     private CosmosContainerProvider provider => fixture.Provider;
+
+    [EmulatorFact]
+    public async Task ExpensePageBenchmarks()
+    {
+        var repo = new CosmosExpenseRepository(provider, Mock.Of<ICatalogRepository>());
+        var report = new List<string> { "Rows | Operation | p50 ms | p95 ms | RU | HTTP bytes", "---|---|---:|---:|---:|---:" };
+        foreach (var count in new[] { 50, 500, 5000 })
+        {
+            var user = "bench-" + count;
+            for (var start = 0; start < count; start += 100)
+            {
+                var batch = provider.Expenses.CreateTransactionalBatch(new PartitionKey("2023-01"));
+                for (int i = start; i < Math.Min(count, start + 100); i++)
+                    batch.CreateItem(new ExpenseDocument { Id = user + "-" + i, UserId = user, MonthKey = "2023-01",
+                        Date = $"2023-01-{1 + i % 31:00}", Amount = 10, Description = "Synthetic expense " + i,
+                        MovementType = "Hogar", PaymentMethod = "Banco", UpdatedAt = DateTimeOffset.UnixEpoch.AddSeconds(i).ToString("O") });
+                using var result = await batch.ExecuteAsync();
+                Assert.True(result.IsSuccessStatusCode, result.ErrorMessage);
+            }
+            foreach (var paged in new[] { false, true })
+            {
+                var times = new List<double>();
+                var initial = fixture.Meter.Total;
+                int bytes = 0;
+                for (var trial = 0; trial < 10; trial++)
+                {
+                    var watch = System.Diagnostics.Stopwatch.StartNew();
+                    PagedExpenseResult page;
+                    if (paged) page = await repo.GetExpensesPageAsync(user, "2023-01", 1, 5, null, null, null, default);
+                    else
+                    {
+                        var all = await repo.GetExpensesAsync(user, "2023-01", default);
+                        page = new PagedExpenseResult(all.Take(5).ToArray(), 1, 5, all.Count, all.Sum(e => e.Amount), count / 5, false, true);
+                    }
+                    times.Add(watch.Elapsed.TotalMilliseconds);
+                    Assert.Equal(count, page.TotalCount);
+                    Assert.Equal(count * 10m, page.TotalAmount);
+                    Assert.Equal(5, page.Items.Count);
+                    bytes = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(page).Length;
+                }
+                times.Sort();
+                report.Add($"{count} | {(paged ? "paged" : "baseline")} | {times[4]:F1} | {times[9]:F1} | {(fixture.Meter.Total - initial) / times.Count:F2} | {bytes}");
+            }
+        }
+        var markdown = string.Join(Environment.NewLine, report);
+        System.Console.WriteLine(markdown);
+        var summary = Environment.GetEnvironmentVariable("GITHUB_STEP_SUMMARY");
+        if (!string.IsNullOrEmpty(summary)) await File.AppendAllTextAsync(summary, markdown + Environment.NewLine);
+    }
 
     [EmulatorFact]
     public async Task ConcurrentContributionsAndRejectedWritePreserveBalance()

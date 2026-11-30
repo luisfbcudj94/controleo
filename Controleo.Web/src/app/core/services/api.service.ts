@@ -93,6 +93,11 @@ export class ApiService {
     return this.http.delete<OperationResult>(`${this.baseUrl}/api/budgets/${encodeURIComponent(movementType)}`);
   }
 
+  getDashboardSummary(month: string) {
+    return this.http.get<{ categories: DashboardCategoryItem[]; payments: DashboardPaymentMethodItem[] }>(
+      `${this.baseUrl}/api/dashboard/summary?month=${encodeURIComponent(month)}`);
+  }
+
   getDashboardByCategory(month: string): Observable<DashboardCategoryItem[]> {
     return this.http.get<DashboardCategoryItem[]>(`${this.baseUrl}/api/dashboard/by-category?month=${encodeURIComponent(month)}`);
   }

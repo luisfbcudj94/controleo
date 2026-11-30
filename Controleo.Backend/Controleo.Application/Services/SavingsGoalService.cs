@@ -13,6 +13,8 @@ public sealed class SavingsGoalService(
     public async Task<IReadOnlyList<GoalProgressResponse>> GetAllGoalsAsync(string userId, CancellationToken ct)
     {
         var goals = await goalRepo.GetGoalsAsync(userId, ct);
+        if (goals.Count == 0) return [];
+        var byGoal = (await goalRepo.GetContributionsAsync(userId, null, ct)).ToLookup(c => c.GoalId);
         var profile = await profileRepo.GetAsync(userId, ct);
         var monthlyIncome = profile?.MonthlyIncome;
         var avgExpenses = await ComputeAverageMonthlyExpensesAsync(userId, ct);
@@ -21,7 +23,7 @@ public sealed class SavingsGoalService(
         var results = new List<GoalProgressResponse>(goals.Count);
         foreach (var g in goals)
         {
-            var contributions = await goalRepo.GetContributionsAsync(userId, g.Id, ct);
+            var contributions = byGoal[g.Id].ToArray();
             results.Add(BuildProgress(g, contributions, available));
         }
         return results;

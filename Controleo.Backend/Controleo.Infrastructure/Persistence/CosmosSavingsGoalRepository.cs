@@ -122,14 +122,14 @@ public sealed class CosmosSavingsGoalRepository(CosmosContainerProvider p) : ISa
         catch (Exception ex) { return new OperationResult(false, $"Error: {ex.Message}"); }
     }
 
-    public async Task<IReadOnlyList<GoalContribution>> GetContributionsAsync(string userId, string goalId, CancellationToken ct)
+    public async Task<IReadOnlyList<GoalContribution>> GetContributionsAsync(string userId, string? goalId, CancellationToken ct)
     {
         var data = await CosmosHelper.QueryAsync<ContributionDocument>(
             p.Goals,
-            new QueryDefinition("SELECT * FROM c WHERE c.userId = @uid AND c.docType = 'contribution' AND c.goalId = @gid")
+            new QueryDefinition("SELECT * FROM c WHERE c.userId = @uid AND c.docType = 'contribution'" + (goalId is null ? "" : " AND c.goalId = @gid"))
                 .WithParameter("@uid", userId)
                 .WithParameter("@gid", goalId),
-            ct);
+            ct, new PartitionKey(userId));
         return data
             .Select(d => new GoalContribution(
                 d.Id,

@@ -7,9 +7,18 @@ using Microsoft.Azure.Cosmos;
 namespace Controleo.Infrastructure.Persistence;
 public sealed class CosmosBudgetRepository(CosmosContainerProvider p) : IBudgetRepository
 {
+    public async Task<IReadOnlyDictionary<string, IReadOnlyList<BudgetItem>>> GetMonthlyBudgetsAsync(string userId, IReadOnlyList<string> months, CancellationToken ct)
+    {
+        var data = await LoadVersionsAsync(userId, ct);
+        return months.ToDictionary(month => month, month => SelectVersions(data, month));
+    }
+
+    private Task<List<BudgetDocument>> LoadVersionsAsync(string userId, CancellationToken ct) =>
+        CosmosHelper.QueryAsync<BudgetDocument>(p.Budgets, new QueryDefinition("SELECT * FROM c WHERE c.userId = @uid").WithParameter("@uid", userId), ct);
+
     public async Task<IReadOnlyList<BudgetItem>> GetBudgetsAsync(string userId, CancellationToken ct, string? month = null)
     {
-        var data = await CosmosHelper.QueryAsync<BudgetDocument>(p.Budgets, new QueryDefinition("SELECT * FROM c WHERE c.userId = @uid").WithParameter("@uid", userId), ct);
+        var data = await LoadVersionsAsync(userId, ct);
         var selected = month ?? DateTime.UtcNow.ToString("yyyy-MM", CultureInfo.InvariantCulture);
         return SelectVersions(data, selected);
     }

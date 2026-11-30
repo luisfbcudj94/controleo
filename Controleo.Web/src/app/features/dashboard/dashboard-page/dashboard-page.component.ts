@@ -477,10 +477,9 @@ export class DashboardPageComponent {
       previousRows: this.months.includes(previous)
         ? this.api.getDashboardByCategory(previous).pipe(catchError(() => of(null)))
         : of(null),
-      categories: this.api.getDashboardByCategory(this.selectedMonth),
-      payments: this.api.getDashboardByPaymentMethod(this.selectedMonth)
+      summary: this.api.getDashboardSummary(selected)
     }).subscribe({
-      next: ({ categories, payments, previousRows }) => {
+      next: ({ summary: { categories, payments }, previousRows }) => {
         if (this.selectedMonth !== selected) return;
         if (previousRows) {
           this.previousTotal = previousRows.reduce((sum, row) => sum + row.expenseTotal, 0);

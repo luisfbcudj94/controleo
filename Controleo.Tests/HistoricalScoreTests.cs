@@ -14,8 +14,10 @@ public class HistoricalScoreTests
     public async Task UsesEffectiveCategoriesAndCalendarDaysAcrossMonths()
     {
         var budgets = new Mock<IBudgetRepository>(MockBehavior.Strict);
-        budgets.Setup(r => r.GetBudgetsAsync("u", default, "2024-01")).ReturnsAsync([new BudgetItem("A", 310, default)]);
-        budgets.Setup(r => r.GetBudgetsAsync("u", default, "2024-02")).ReturnsAsync([new BudgetItem("B", 580, default)]);
+        budgets.Setup(r => r.GetMonthlyBudgetsAsync("u", It.IsAny<IReadOnlyList<string>>(), default))
+            .ReturnsAsync(new Dictionary<string, IReadOnlyList<BudgetItem>> {
+                ["2024-01"] = [new BudgetItem("A", 310, default)], ["2024-02"] = [new BudgetItem("B", 580, default)]
+            });
         var expenses = new Mock<IExpenseRepository>();
         var start = new DateOnly(2024, 1, 31);
         var end = new DateOnly(2024, 2, 1);

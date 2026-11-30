@@ -96,47 +96,56 @@ public sealed class CosmosExpenseRepository(CosmosContainerProvider p, ICatalogR
 
     public async Task<PagedExpenseResult> GetExpensesPageAsync(string userId, string mk, int pn, int ps, string? mt, string? pm, string? st, CancellationToken ct)
     {
-        var all = await GetExpensesAsync(userId, mk, ct);
-        IReadOnlyList<ExpenseItem> data = all;
+        await EnsureRecurringAsync(userId, mk, ct);
+        var where = " FROM c WHERE c.monthKey = @mk AND c.userId = @uid";
+        if (!string.IsNullOrWhiteSpace(mt)) where += " AND STRINGEQUALS(TRIM(c.movementType), @mt, true)";
+        if (!string.IsNullOrWhiteSpace(pm)) where += " AND STRINGEQUALS(TRIM(c.paymentMethod), @pm, true)";
+        if (!string.IsNullOrWhiteSpace(st)) where += " AND CONTAINS(c.description, @st, true)";
+        QueryDefinition Query(string select, string suffix = "") => new QueryDefinition(select + where + suffix)
+            .WithParameter("@mk", mk).WithParameter("@uid", userId)
+            .WithParameter("@mt", mt?.Trim()).WithParameter("@pm", pm?.Trim()).WithParameter("@st", st?.Trim());
 
-        if (!string.IsNullOrWhiteSpace(mt))
-            data = data.Where(e => string.Equals(e.MovementType, mt.Trim(), StringComparison.OrdinalIgnoreCase)).ToArray();
+        var partition = new PartitionKey(mk);
+        var days = await CosmosHelper.QueryAsync<DayTotals>(p.Expenses,
+            Query("SELECT c.date, COUNT(1) AS records, SUM(c.amount) AS amount", " GROUP BY c.date"), ct, partition);
+        var count = days.Sum(d => d.Records);
+        var pages = Math.Max(1, (int)Math.Ceiling(count / (double)ps));
+        var page = Math.Clamp(pn, 1, pages);
+        var offset = (page - 1) * ps;
+        var pageDates = new List<string?>();
+        var preceding = 0;
+        var skipWithinDay = 0;
+        foreach (var day in days.OrderByDescending(d => DateOnly.TryParse(d.Date, out var date) ? date : DateOnly.FromDateTime(DateTime.UtcNow)))
+        {
+            if (preceding + day.Records > offset && preceding < offset + ps)
+            {
+                if (pageDates.Count == 0) skipWithinDay = offset - preceding;
+                pageDates.Add(day.Date);
+            }
+            preceding += day.Records;
+        }
 
-        if (!string.IsNullOrWhiteSpace(pm))
-            data = data.Where(e => string.Equals(e.PaymentMethod, pm.Trim(), StringComparison.OrdinalIgnoreCase)).ToArray();
-
-        if (!string.IsNullOrWhiteSpace(st))
-            data = data.Where(e => e.Description.Contains(st.Trim(), StringComparison.OrdinalIgnoreCase)).ToArray();
-
-        var total = data.Count;
-        var tp = total == 0 ? 1 : (int)Math.Ceiling(total / (double)ps);
-        var sp = Math.Min(Math.Max(pn, 1), tp);
-        var items = data.Skip((sp - 1) * ps).Take(ps).ToArray();
-
-        return new PagedExpenseResult(items, sp, ps, total, data.Sum(e => e.Amount), tp, sp > 1, sp < tp);
+        var rows = pageDates.Count == 0 ? [] : await CosmosHelper.QueryAsync<ExpenseDocument>(p.Expenses,
+            Query("SELECT *", " AND ARRAY_CONTAINS(@dates, IS_DEFINED(c.date) ? c.date : null)").WithParameter("@dates", pageDates), ct, partition);
+        var items = rows.Select(MapExpense).OfType<ExpenseItem>().OrderByDescending(e => e.Date)
+            .ThenByDescending(e => e.UpdatedAt).ThenBy(e => e.Id, StringComparer.Ordinal).Skip(skipWithinDay).Take(ps).ToArray();
+        return new PagedExpenseResult(items, page, ps, count, days.Sum(d => d.Amount), pages, page > 1, page < pages);
     }
+
+    private sealed record DayTotals(string? Date, int Records, decimal Amount);
 
     public async Task<IReadOnlyList<string>> GetAvailableMonthKeysAsync(string userId, CancellationToken ct)
     {
-        var snap = await CosmosHelper.QueryAsync<ExpenseMonthProjection>(
-            p.Expenses,
-            new QueryDefinition("SELECT c.monthKey, c.date FROM c WHERE c.userId = @uid").WithParameter("@uid", userId),
-            ct);
-
-        var keys = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var r in snap)
-        {
-            if (CosmosHelper.IsValidMonthKey(r.MonthKey))
-            {
-                keys.Add(r.MonthKey!);
-                continue;
-            }
-
-            if (DateOnly.TryParse(r.Date, out var d))
-                keys.Add(d.ToString("yyyy-MM", CultureInfo.InvariantCulture));
-        }
-
-        return keys.OrderBy(k => k).ToArray();
+        var keys = await CosmosHelper.QueryAsync<string>(p.Expenses,
+            new QueryDefinition("SELECT DISTINCT VALUE c.monthKey FROM c WHERE c.userId = @uid AND IS_STRING(c.monthKey)")
+                .WithParameter("@uid", userId), ct);
+        var valid = keys.Where(CosmosHelper.IsValidMonthKey).ToHashSet(StringComparer.Ordinal);
+        var legacy = await CosmosHelper.QueryAsync<string>(p.Expenses,
+            new QueryDefinition("SELECT DISTINCT VALUE c.date FROM c WHERE c.userId = @uid AND (NOT IS_DEFINED(c.monthKey) OR NOT ARRAY_CONTAINS(@valid, c.monthKey))")
+                .WithParameter("@uid", userId).WithParameter("@valid", valid.ToArray()), ct);
+        foreach (var raw in legacy)
+            if (DateOnly.TryParse(raw, out var date)) valid.Add(date.ToString("yyyy-MM", CultureInfo.InvariantCulture));
+        return valid.OrderBy(k => k).ToArray();
     }
 
     public async Task<OperationResult> UpdateExpenseAsync(string userId, string id, string desc, decimal amount, DateOnly date, string mt, string pm, bool isCredit, int? installments, CancellationToken ct)
@@ -289,6 +298,10 @@ public sealed class CosmosExpenseRepository(CosmosContainerProvider p, ICatalogR
             return;
 
         var catalog = await catalogRepo.GetCatalogsAsync(userId, ct);
+        var generated = await CosmosHelper.QueryAsync<string>(p.Expenses, new QueryDefinition(
+            "SELECT VALUE c.sourceRecurringId FROM c WHERE c.userId = @uid AND c.sourceRecurringMonth = @mk")
+            .WithParameter("@uid", userId).WithParameter("@mk", mk), ct, new PartitionKey(mk));
+        var existingIds = generated.ToHashSet(StringComparer.Ordinal);
         foreach (var rec in items)
         {
             if (string.IsNullOrWhiteSpace(rec.Id)
@@ -306,23 +319,17 @@ public sealed class CosmosExpenseRepository(CosmosContainerProvider p, ICatalogR
                 || !CosmosHelper.IsAllowedValue(rec.PaymentMethod ?? string.Empty, catalog.PaymentMethods))
                 continue;
 
-            var existing = await CosmosHelper.QueryAsync<ExpenseIdentity>(
-                p.Expenses,
-                new QueryDefinition("SELECT TOP 1 c.id FROM c WHERE c.monthKey = @mk AND c.userId = @uid AND c.sourceRecurringId = @sid AND c.sourceRecurringMonth = @smk")
-                    .WithParameter("@mk", mk)
-                    .WithParameter("@uid", userId)
-                    .WithParameter("@sid", rec.Id)
-                    .WithParameter("@smk", mk),
-                ct);
-
-            if (existing.Count > 0)
+            if (existingIds.Contains(rec.Id))
                 continue;
 
             var now = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture);
-            await p.Expenses.CreateItemAsync(
+            try
+            {
+                await p.Expenses.CreateItemAsync(
                 new ExpenseDocument
                 {
-                    Id = Guid.NewGuid().ToString("N"),
+                    Id = "rec-" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+                        System.Text.Encoding.UTF8.GetBytes($"{userId.Length}:{userId}{mk}{rec.Id}"))),
                     UserId = userId,
                     Date = dueDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                     MonthKey = mk,
@@ -337,6 +344,11 @@ public sealed class CosmosExpenseRepository(CosmosContainerProvider p, ICatalogR
                 },
                 new PartitionKey(mk),
                 cancellationToken: ct);
+            }
+            catch (CosmosException ex) when (ex.StatusCode == HttpStatusCode.Conflict)
+            {
+                // Another request generated the same occurrence.
+            }
         }
     }
 
