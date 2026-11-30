@@ -4,6 +4,8 @@ import { environment } from '../../../environments/environment';
 
 const entries = new Map<string, { response: HttpResponse<unknown>; expires: number }>();
 let session: string | null = null;
+let generation = 0;
+const maxEntries = 16;
 
 export const lookupCacheInterceptor: HttpInterceptorFn = (request, next) => {
   if (!request.url.startsWith(environment.apiBaseUrl + '/api/')) return next(request);
@@ -16,18 +18,23 @@ export const lookupCacheInterceptor: HttpInterceptorFn = (request, next) => {
     invalidate();
     return next(request).pipe(tap(event => { if (event instanceof HttpResponse) invalidate(); }));
   }
-  if (!active || !/\/api\/(catalogs|expenses\/months)$/.test(request.url)) return next(request);
+  const endpoint = request.url.split('?', 1)[0];
+  if (!active || !/\/api\/(catalogs|expenses\/(months|paged))$/.test(endpoint)) return next(request);
   const key = request.urlWithParams;
   const hit = entries.get(key);
   if (hit && hit.expires > Date.now()) return of(hit.response.clone());
   const version = generation;
   return next(request).pipe(tap(event => {
-    if (event instanceof HttpResponse && session === active && version === generation)
-      entries.set(key, { response: event.clone(), expires: Date.now() + 20000 });
+    if (!(event instanceof HttpResponse) || session !== active || version !== generation) return;
+    entries.delete(key);
+    if (entries.size >= maxEntries) {
+      const oldest = entries.keys().next();
+      if (!oldest.done) entries.delete(oldest.value);
+    }
+    entries.set(key, { response: event.clone(), expires: Date.now() + 20000 });
   }));
 };
 
-let generation = 0;
 function invalidate(): void {
   generation++;
   entries.clear();

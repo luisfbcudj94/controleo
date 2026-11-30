@@ -136,6 +136,19 @@ public sealed class CosmosWorkflowTests(CosmosFixture fixture) : IClassFixture<C
     }
 
     [EmulatorFact]
+    public async Task MonthListIncludesLegacyDatesAndSkipsOtherOwners()
+    {
+        const string owner = "legacy-months";
+        var repo = new CosmosExpenseRepository(provider, Mock.Of<ICatalogRepository>());
+        await provider.Expenses.CreateItemAsync(new { id = "a", userId = owner, monthKey = "2024-01", date = "2024-01-02" });
+        Assert.Equal(new[] { "2024-01" }, await repo.GetAvailableMonthKeysAsync(owner, default));
+        await provider.Expenses.CreateItemAsync(new { id = "b", userId = owner, date = "2024-02-15" }, PartitionKey.None);
+        await provider.Expenses.CreateItemAsync(new { id = "c", userId = owner, monthKey = "old", date = "2024-02-28" });
+        await provider.Expenses.CreateItemAsync(new { id = "d", userId = "another-owner", monthKey = "2024-03" });
+        Assert.Equal(new[] { "2024-01", "2024-02" }, await repo.GetAvailableMonthKeysAsync(owner, default));
+    }
+
+    [EmulatorFact]
     public async Task ConcurrentContributionsAndRejectedWritePreserveBalance()
     {
         const string owner = "owner";

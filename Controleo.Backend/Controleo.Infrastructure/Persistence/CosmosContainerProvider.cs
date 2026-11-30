@@ -26,7 +26,7 @@ public sealed class CosmosContainerProvider
         Budgets = db.GetContainer(Options.BudgetsContainerName);
         Recurring = db.GetContainer(Options.RecurringExpensesContainerName);
         Settings = db.GetContainer(Options.SettingsContainerName);
-        goals = new Lazy<Container>(() => EnsureContainer(db, Options.GoalsContainerName, "/userId"));
+        goals = new Lazy<Container>(() => EnsureContainer(db, Options.GoalsContainerName, "/userId"), LazyThreadSafetyMode.PublicationOnly);
     }
     private static Container EnsureContainer(Database db, string name, string partitionKeyPath)
     {

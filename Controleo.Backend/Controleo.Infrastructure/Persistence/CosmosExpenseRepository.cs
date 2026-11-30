@@ -154,9 +154,10 @@ public sealed class CosmosExpenseRepository(CosmosContainerProvider p, ICatalogR
     public async Task<IReadOnlyList<string>> GetAvailableMonthKeysAsync(string userId, CancellationToken ct)
     {
         var keys = await CosmosHelper.QueryAsync<string>(p.Expenses,
-            new QueryDefinition("SELECT DISTINCT VALUE c.monthKey FROM c WHERE c.userId = @uid AND IS_STRING(c.monthKey)")
+            new QueryDefinition("SELECT DISTINCT VALUE (IS_STRING(c.monthKey) ? c.monthKey : '') FROM c WHERE c.userId = @uid")
                 .WithParameter("@uid", userId), ct);
         var valid = keys.Where(CosmosHelper.IsValidMonthKey).ToHashSet(StringComparer.Ordinal);
+        if (keys.All(valid.Contains)) return valid.OrderBy(k => k).ToArray();
         var legacy = await CosmosHelper.QueryAsync<string>(p.Expenses,
             new QueryDefinition("SELECT DISTINCT VALUE c.date FROM c WHERE c.userId = @uid AND (NOT IS_DEFINED(c.monthKey) OR NOT ARRAY_CONTAINS(@valid, c.monthKey))")
                 .WithParameter("@uid", userId).WithParameter("@valid", valid.ToArray()), ct);
