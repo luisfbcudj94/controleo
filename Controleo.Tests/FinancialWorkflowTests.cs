@@ -47,7 +47,7 @@ public class FinancialWorkflowTests
     public async Task PublicRegistrationRejectsReservedAddressBeforeDatabaseAccess()
     {
         var storage = Options.Create(new CosmosStorageOptions { Endpoint = "https://localhost:8081", Key = Convert.ToBase64String(new byte[64]) });
-        var auth = new LocalUserAuthService(storage, Options.Create(new LocalAuthOptions { SuperAdminEmail = "owner@example.org" }));
+        var auth = new LocalUserAuthService(new CosmosContainerProvider(storage), Options.Create(new LocalAuthOptions { SuperAdminEmail = "owner@example.org" }));
 
         var result = await auth.RegisterAsync("Example", " OWNER@example.org ", "example-password", default);
 

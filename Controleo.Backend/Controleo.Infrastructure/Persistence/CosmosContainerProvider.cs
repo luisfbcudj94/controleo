@@ -8,21 +8,25 @@ public sealed class CosmosContainerProvider
     public Container Budgets { get; }
     public Container Recurring { get; }
     public Container Settings { get; }
-    public Container Goals { get; }
+    private readonly Lazy<Container> goals;
+    public Container Goals => goals.Value;
     public CosmosStorageOptions Options { get; }
     public CosmosContainerProvider(IOptions<CosmosStorageOptions> options)
+        : this(options, new CosmosClientOptions { SerializerOptions = new CosmosSerializationOptions { PropertyNamingPolicy = CosmosPropertyNamingPolicy.CamelCase } }) { }
+
+    internal CosmosContainerProvider(IOptions<CosmosStorageOptions> options, CosmosClientOptions clientOptions)
     {
         Options = options.Value;
         var ep = Resolve(Options.Endpoint, "COSMOS_DB_ENDPOINT", "COSMOS_ENDPOINT");
         var key = Resolve(Options.Key, "COSMOS_DB_KEY", "COSMOS_KEY");
         if (string.IsNullOrWhiteSpace(ep) || string.IsNullOrWhiteSpace(key)) throw new InvalidOperationException("Cosmos DB no está configurado.");
-        var client = new CosmosClient(ep, key, new CosmosClientOptions { SerializerOptions = new CosmosSerializationOptions { PropertyNamingPolicy = CosmosPropertyNamingPolicy.CamelCase } });
+        var client = new CosmosClient(ep, key, clientOptions);
         var db = client.GetDatabase(Options.DatabaseName);
         Expenses = db.GetContainer(Options.ExpensesContainerName);
         Budgets = db.GetContainer(Options.BudgetsContainerName);
         Recurring = db.GetContainer(Options.RecurringExpensesContainerName);
         Settings = db.GetContainer(Options.SettingsContainerName);
-        Goals = EnsureContainer(db, Options.GoalsContainerName, "/userId");
+        goals = new Lazy<Container>(() => EnsureContainer(db, Options.GoalsContainerName, "/userId"), LazyThreadSafetyMode.PublicationOnly);
     }
     private static Container EnsureContainer(Database db, string name, string partitionKeyPath)
     {

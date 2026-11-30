@@ -41,35 +41,22 @@ public partial class App : Application
 		return new Window(new NavigationPage(loginPage));
 	}
 
-	public async Task WarmUpCatalogVisualsAsync()
+	public async Task SyncAfterLoginAsync()
 	{
 		try
 		{
 			await _serviceProvider.GetRequiredService<IOfflineSyncService>().TriggerSyncAsync();
-			var apiClient = _serviceProvider.GetRequiredService<IExpenseApiClient>();
-			var colorService = _serviceProvider.GetRequiredService<ICatalogColorService>();
-			var paymentIconService = _serviceProvider.GetRequiredService<IPaymentIconService>();
-
-			var catalog = await apiClient.GetCatalogsAsync(CancellationToken.None);
-			colorService.SetConfigs(catalog.MovementTypeConfigs);
-
-			foreach (var paymentMethod in catalog.PaymentMethods)
+			var auth = _serviceProvider.GetRequiredService<IAuthService>();
+			if (string.IsNullOrEmpty(auth.CurrentUserId) && Windows.FirstOrDefault() is { } window && window.Page == _mainFlyout)
 			{
-				var configuredIcon = (catalog.PaymentMethodConfigs ?? [])
-					.FirstOrDefault(cfg => string.Equals(cfg.Name, paymentMethod, StringComparison.OrdinalIgnoreCase))
-					?.Icon;
-
-				if (!string.IsNullOrWhiteSpace(configuredIcon))
-				{
-					paymentIconService.SetIconForPaymentMethod(paymentMethod, configuredIcon);
-					continue;
-				}
-
-				paymentIconService.IconForPaymentMethod(paymentMethod);
+				var login = _serviceProvider.GetRequiredService<LoginPage>();
+				NavigationPage.SetHasNavigationBar(login, false);
+				window.Page = new NavigationPage(login);
 			}
 		}
-		catch
+		catch (Exception ex)
 		{
+			System.Diagnostics.Debug.WriteLine($"Offline sync could not finish ({ex.GetType().Name}).");
 		}
 	}
 

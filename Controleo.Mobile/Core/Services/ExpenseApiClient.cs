@@ -167,7 +167,7 @@ public sealed class ExpenseApiClient : IExpenseApiClient
             var result = data ?? new PagedExpenseResult([], 1, resolvedPageSize, 0, 0m, 1, false, false);
             if (canUseOffline)
             {
-                await offlineDataStore.MergeExpensesAsync(userId!, monthKey, result.Items, cancellationToken);
+                await offlineDataStore.MergeExpensesAsync(userId!, monthKey, result.Items, cancellationToken, partial: true);
                 await offlineDataStore.AddAvailableMonthAsync(userId!, monthKey, cancellationToken);
             }
 
@@ -438,74 +438,35 @@ public sealed class ExpenseApiClient : IExpenseApiClient
         }
     }
 
-    public async Task<IReadOnlyList<DashboardCategoryItem>> GetDashboardByCategoryAsync(string monthKey, CancellationToken cancellationToken)
+    public async Task<DashboardSummary> GetDashboardSummaryAsync(string monthKey, CancellationToken cancellationToken)
     {
-        if (TryGetCache(_dashboardCache, monthKey, out var cachedData))
-        {
-            return cachedData;
-        }
+        if (TryGetCache(_dashboardCache, monthKey, out var categories) && TryGetCache(_dashboardByPaymentMethodCache, monthKey, out var payments))
+            return new DashboardSummary(categories, payments);
 
-        await EnsureOfflineStoreInitializedAsync(cancellationToken);
-        var userId = GetCurrentUserId();
-        var canUseOffline = CanUseOfflineData(userId);
-
+        var user = GetCurrentUserId();
+        var offline = CanUseOfflineData(user);
         try
         {
-            if (!await EnsureAuthenticatedAsync(cancellationToken))
+            if (connectivityService.IsOnline && await EnsureAuthenticatedAsync(cancellationToken))
             {
-                return await GetOfflineDashboardByCategoryOrEmptyAsync(userId, monthKey, canUseOffline, cancellationToken);
+                var summary = await httpClient.GetFromJsonAsync<DashboardSummary>($"api/dashboard/summary?month={Uri.EscapeDataString(monthKey)}", cancellationToken);
+                if (summary is not null && user == GetCurrentUserId())
+                {
+                    _dashboardCache[monthKey] = new(DateTimeOffset.UtcNow, summary.Categories);
+                    _dashboardByPaymentMethodCache[monthKey] = new(DateTimeOffset.UtcNow, summary.Payments);
+                    if (offline)
+                    {
+                        await offlineDataStore.SaveDashboardByCategoryAsync(user!, monthKey, summary.Categories, cancellationToken);
+                        await offlineDataStore.SaveDashboardByPaymentMethodAsync(user!, monthKey, summary.Payments, cancellationToken);
+                    }
+                    return summary;
+                }
             }
-
-            var data = await httpClient.GetFromJsonAsync<List<DashboardCategoryItem>>($"api/dashboard/by-category?month={Uri.EscapeDataString(monthKey)}", cancellationToken);
-            var result = (IReadOnlyList<DashboardCategoryItem>)(data ?? []);
-            _dashboardCache[monthKey] = new CacheEntry<IReadOnlyList<DashboardCategoryItem>>(DateTimeOffset.UtcNow, result);
-
-            if (canUseOffline)
-            {
-                await offlineDataStore.SaveDashboardByCategoryAsync(userId!, monthKey, result, cancellationToken);
-            }
-
-            return result;
         }
-        catch
-        {
-            return await GetOfflineDashboardByCategoryOrEmptyAsync(userId, monthKey, canUseOffline, cancellationToken);
-        }
-    }
-
-    public async Task<IReadOnlyList<DashboardPaymentMethodItem>> GetDashboardByPaymentMethodAsync(string monthKey, CancellationToken cancellationToken)
-    {
-        if (TryGetCache(_dashboardByPaymentMethodCache, monthKey, out var cachedData))
-        {
-            return cachedData;
-        }
-
-        await EnsureOfflineStoreInitializedAsync(cancellationToken);
-        var userId = GetCurrentUserId();
-        var canUseOffline = CanUseOfflineData(userId);
-
-        try
-        {
-            if (!await EnsureAuthenticatedAsync(cancellationToken))
-            {
-                return await GetOfflineDashboardByPaymentMethodOrEmptyAsync(userId, monthKey, canUseOffline, cancellationToken);
-            }
-
-            var data = await httpClient.GetFromJsonAsync<List<DashboardPaymentMethodItem>>($"api/dashboard/by-payment-method?month={Uri.EscapeDataString(monthKey)}", cancellationToken);
-            var result = (IReadOnlyList<DashboardPaymentMethodItem>)(data ?? []);
-            _dashboardByPaymentMethodCache[monthKey] = new CacheEntry<IReadOnlyList<DashboardPaymentMethodItem>>(DateTimeOffset.UtcNow, result);
-
-            if (canUseOffline)
-            {
-                await offlineDataStore.SaveDashboardByPaymentMethodAsync(userId!, monthKey, result, cancellationToken);
-            }
-
-            return result;
-        }
-        catch
-        {
-            return await GetOfflineDashboardByPaymentMethodOrEmptyAsync(userId, monthKey, canUseOffline, cancellationToken);
-        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested) { }
+        if (user != GetCurrentUserId()) return new DashboardSummary([], []);
+        return new DashboardSummary(await GetOfflineDashboardByCategoryOrEmptyAsync(user, monthKey, offline, cancellationToken),
+            await GetOfflineDashboardByPaymentMethodOrEmptyAsync(user, monthKey, offline, cancellationToken));
     }
 
     public async Task<IReadOnlyList<BudgetItem>> GetBudgetsAsync(CancellationToken cancellationToken)
@@ -1367,6 +1328,9 @@ public sealed class ExpenseApiClient : IExpenseApiClient
             return new PagedExpenseResult([], 1, pageSize, 0, 0m, 1, false, false);
         }
 
+        if (string.IsNullOrWhiteSpace(movementType) && string.IsNullOrWhiteSpace(paymentMethod) && string.IsNullOrWhiteSpace(searchTerm))
+            return await offlineDataStore.GetUnfilteredExpensePageAsync(userId!, monthKey, pageNumber, pageSize, cancellationToken);
+
         var localExpenses = await offlineDataStore.GetExpensesAsync(userId!, monthKey, cancellationToken);
         var filtered = localExpenses
             .Where(item => string.IsNullOrWhiteSpace(movementType) || string.Equals(item.MovementType, movementType, StringComparison.OrdinalIgnoreCase))
@@ -1511,25 +1475,8 @@ public sealed class ExpenseApiClient : IExpenseApiClient
         return new OperationResult(true, "Eliminacion guardada offline. Se sincronizara automaticamente al reconectar.");
     }
 
-    private async Task<string> ResolveExpenseMonthKeyAsync(string userId, string expenseId, CancellationToken cancellationToken)
-    {
-        if (string.IsNullOrWhiteSpace(expenseId))
-        {
-            return string.Empty;
-        }
-
-        var months = await offlineDataStore.GetAvailableMonthsAsync(userId, cancellationToken);
-        foreach (var month in months.OrderByDescending(item => item, StringComparer.Ordinal))
-        {
-            var expenses = await offlineDataStore.GetExpensesAsync(userId, month, cancellationToken);
-            if (expenses.Any(item => string.Equals(item.Id, expenseId, StringComparison.Ordinal)))
-            {
-                return month;
-            }
-        }
-
-        return string.Empty;
-    }
+    private Task<string> ResolveExpenseMonthKeyAsync(string userId, string expenseId, CancellationToken cancellationToken) =>
+        offlineDataStore.GetExpenseMonthAsync(userId, expenseId, cancellationToken);
 
     private async Task<IReadOnlyList<DashboardCategoryItem>> GetOfflineDashboardByCategoryOrEmptyAsync(string? userId, string monthKey, bool canUseOffline, CancellationToken cancellationToken)
     {

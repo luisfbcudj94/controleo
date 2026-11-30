@@ -58,6 +58,86 @@ public class OfflineRecoveryTests
         }
     }
 
+    [Fact]
+    public async Task LegacyMonthlySnapshotSurvivesMigrationAndPartialPageRefresh()
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            SQLitePCL.Batteries_V2.Init();
+            var item = new ExpenseItem("a", new DateOnly(2024, 2, 1), "Mercado", 10, "Hogar", "Banco",
+                DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch);
+            const string month = "2024-02";
+            var payload = JsonSerializer.Serialize(new[] { item, item with { Id = "b" } }, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            using (var legacy = new SQLite.SQLiteConnection(Path.Combine(dir.FullName, "controleo.offline.db3")))
+            {
+                legacy.Execute("CREATE TABLE offline_snapshots(Id TEXT PRIMARY KEY, UserId TEXT, Kind TEXT, ScopeKey TEXT, PayloadJson TEXT, UpdatedAt TEXT)");
+                legacy.Execute("INSERT INTO offline_snapshots VALUES(?, ?, 'expenses', ?, ?, '')", "old", "owner", month, payload);
+                legacy.Execute("INSERT INTO offline_snapshots VALUES(?, ?, 'expenses', ?, ?, '')", "damaged", "owner", "2024-01", "{");
+            }
+            await using (var store = new OfflineDataStore(dir.FullName))
+            {
+                Assert.Equal(2, (await store.GetExpensesAsync("owner", month)).Count);
+                await store.MergeExpensesAsync("owner", month, [item with { Amount = 30 }], partial: true);
+                Assert.Empty(await store.GetExpensesAsync("other", month));
+            }
+            await using var reopened = new OfflineDataStore(dir.FullName);
+            var rows = await reopened.GetExpensesAsync("owner", month);
+            var page = await reopened.GetUnfilteredExpensePageAsync("owner", month, 5, 1);
+            Assert.Equal(2, page.PageNumber);
+            Assert.Equal(40, page.TotalAmount);
+            Assert.Equal("b", Assert.Single(page.Items).Id);
+            Assert.Equal(2, rows.Count);
+            Assert.Equal(30, rows.Single(e => e.Id == "a").Amount);
+            Assert.Equal(10, rows.Single(e => e.Id == "b").Amount);
+        }
+        finally
+        {
+            dir.Delete(true);
+        }
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(50)]
+    [InlineData(500)]
+    public async Task SyncReadsQueueInOrderAcrossBatches(int count)
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            SQLitePCL.Batteries_V2.Init();
+            await using var store = new OfflineDataStore(dir.FullName);
+            var auth = new Mock<IAuthService>();
+            auth.SetupGet(a => a.CurrentUserId).Returns("owner");
+            auth.Setup(a => a.GetAccessTokenAsync(default)).ReturnsAsync("session");
+            using var handler = new DeleteHandler();
+            using var client = new HttpClient(handler) { BaseAddress = new Uri("https://test.invalid/") };
+            using var sync = new OfflineSyncService(client, auth.Object, Mock.Of<IConnectivityService>(c => c.IsOnline), store);
+            var ids = Enumerable.Range(0, count).Select(i => $"expense-{i}").ToArray();
+            foreach (var id in ids)
+                await store.EnqueueMutationAsync("owner", OfflineMutationTypes.ExpenseDelete, "2024-02",
+                    JsonSerializer.Serialize(new OfflineExpenseDeleteMutationPayload(id, "2024-02")));
+            await sync.TriggerSyncAsync();
+            Assert.Equal(ids, handler.Ids);
+            Assert.Empty(await store.GetPendingMutationsAsync("owner", 1));
+        }
+        finally
+        {
+            dir.Delete(true);
+        }
+    }
+
+    private sealed class DeleteHandler : HttpMessageHandler
+    {
+        public List<string> Ids { get; } = [];
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Ids.Add(request.RequestUri!.Segments.Last());
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent));
+        }
+    }
+
     private sealed class RecoveryHandler : HttpMessageHandler
     {
         public bool Authenticated { get; set; }

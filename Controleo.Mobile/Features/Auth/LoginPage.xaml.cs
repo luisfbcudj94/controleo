@@ -19,26 +19,23 @@ public partial class LoginPage : ContentPage
     {
         base.OnAppearing();
 
-        await ShowWelcomeAsync();
         SetBusy(true, "Validando sesión...");
         var isAuthenticated = await _authService.IsAuthenticatedAsync();
         if (isAuthenticated)
         {
-            await EnterAppAsync();
+            EnterApp();
             return;
         }
 
+        await ShowWelcomeAsync();
         SetBusy(false, $"API: {_authService.ApiBaseUrl}");
     }
 
-    private async Task EnterAppAsync()
+    private void EnterApp()
     {
         var app = (App)Application.Current!;
-        await app.WarmUpCatalogVisualsAsync();
-        if (await _authService.IsAuthenticatedAsync())
-            app.ShowMainApp();
-        else
-            SetBusy(false, "Inicia sesión de nuevo. Tus cambios pendientes siguen guardados.");
+        app.ShowMainApp();
+        _ = app.SyncAfterLoginAsync();
     }
 
     private async Task ShowWelcomeAsync()
@@ -88,7 +85,7 @@ public partial class LoginPage : ContentPage
             return;
         }
 
-        await EnterAppAsync();
+        EnterApp();
     }
 
     private async void OnRegisterClicked(object? sender, EventArgs e)
@@ -118,7 +115,7 @@ public partial class LoginPage : ContentPage
             return;
         }
 
-        await EnterAppAsync();
+        EnterApp();
     }
 
     private void OnToggleModeClicked(object? sender, EventArgs e)

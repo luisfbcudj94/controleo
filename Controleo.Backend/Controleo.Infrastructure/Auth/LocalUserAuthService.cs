@@ -22,26 +22,11 @@ public sealed class LocalUserAuthService : IUserAuthService
     private readonly LocalAuthOptions _authOptions;
     private readonly Container _settings;
 
-    public LocalUserAuthService(IOptions<CosmosStorageOptions> cosmosOptions, IOptions<LocalAuthOptions> authOptions)
+    public LocalUserAuthService(Controleo.Infrastructure.Persistence.CosmosContainerProvider containers, IOptions<LocalAuthOptions> authOptions)
     {
         _authOptions = authOptions.Value;
 
-        var storage = cosmosOptions.Value;
-        var endpoint = Resolve(storage.Endpoint, "COSMOS_DB_ENDPOINT");
-        var key = Resolve(storage.Key, "COSMOS_DB_KEY");
-
-        if (string.IsNullOrWhiteSpace(endpoint) || string.IsNullOrWhiteSpace(key))
-            throw new InvalidOperationException("Cosmos not configured.");
-
-        var client = new CosmosClient(endpoint, key, new CosmosClientOptions
-        {
-            SerializerOptions = new CosmosSerializationOptions
-            {
-                PropertyNamingPolicy = CosmosPropertyNamingPolicy.CamelCase
-            }
-        });
-
-        _settings = client.GetDatabase(storage.DatabaseName).GetContainer(storage.SettingsContainerName);
+        _settings = containers.Settings;
     }
 
     public async Task<(bool IsSuccess, string ErrorMessage, AuthSessionResponse? Session)> RegisterAsync(string name, string email, string password, CancellationToken ct)

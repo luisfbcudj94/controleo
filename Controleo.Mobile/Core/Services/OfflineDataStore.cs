@@ -49,6 +49,20 @@ public sealed class OfflineDataStore(string dataDirectory) : IOfflineDataStore, 
             await _connection.ExecuteAsync("CREATE INDEX IF NOT EXISTS IX_offline_snapshots_user_kind_scope ON offline_snapshots(userId, kind, scopeKey);");
             await _connection.ExecuteAsync("CREATE INDEX IF NOT EXISTS IX_offline_mutations_user_id ON offline_mutations(userId, id);");
             await _connection.ExecuteAsync("CREATE INDEX IF NOT EXISTS IX_offline_dead_letters_user_id ON offline_dead_letters(userId, id);");
+            await _connection.RunInTransactionAsync(db =>
+            {
+                db.Execute("CREATE TABLE IF NOT EXISTS offline_expenses (Owner TEXT NOT NULL, Month TEXT NOT NULL, Id TEXT NOT NULL, Day INTEGER NOT NULL, Updated INTEGER NOT NULL, Payload TEXT NOT NULL, PRIMARY KEY (Owner, Month, Id))");
+                db.Execute("CREATE INDEX IF NOT EXISTS ix_expense_owner_id ON offline_expenses(Owner, Id)");
+                db.Execute("CREATE INDEX IF NOT EXISTS ix_expense_month_date ON offline_expenses(Owner, Month, Day DESC, Updated DESC)");
+                foreach (var snapshot in db.Table<SnapshotEntity>().Where(row => row.Kind == ExpensesKind).ToList())
+                {
+                    // Keep unreadable legacy data for recovery without blocking other months or the queue.
+                    var items = TryDeserialize<ExpenseItem[]>(snapshot.PayloadJson);
+                    if (items is null || items.Any(item => item is null || string.IsNullOrWhiteSpace(item.Id))) continue;
+                    foreach (var item in items) WriteExpense(db, snapshot.UserId, snapshot.ScopeKey, item);
+                    db.Delete(snapshot);
+                }
+            });
             _initialized = true;
         }
         finally
@@ -93,93 +107,74 @@ public sealed class OfflineDataStore(string dataDirectory) : IOfflineDataStore, 
             return;
         }
 
-        var current = await GetAvailableMonthsAsync(userId, cancellationToken);
-        var next = current
-            .Append(normalized)
-            .Where(month => !string.IsNullOrWhiteSpace(month))
-            .Distinct(StringComparer.Ordinal)
-            .OrderBy(month => month, StringComparer.Ordinal)
-            .ToArray();
-
-        await SaveAvailableMonthsAsync(userId, next, cancellationToken);
+        var owner = NormalizeUserId(userId);
+        if (owner.Length == 0) return;
+        var db = await GetConnectionAsync(cancellationToken);
+        await db.RunInTransactionAsync(connection =>
+        {
+            var id = BuildSnapshotId(owner, MonthsKind, GlobalScope);
+            var snapshot = connection.Find<SnapshotEntity>(id) ?? new SnapshotEntity
+            {
+                Id = id, UserId = owner, Kind = MonthsKind, ScopeKey = GlobalScope
+            };
+            var months = TryDeserialize<string[]>(snapshot.PayloadJson) ?? [];
+            if (months.Contains(normalized, StringComparer.Ordinal)) return;
+            snapshot.PayloadJson = JsonSerializer.Serialize(months.Append(normalized).Order(StringComparer.Ordinal), _jsonOptions);
+            snapshot.UpdatedAt = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture);
+            connection.InsertOrReplace(snapshot);
+        });
     }
 
-    public Task SaveExpensesAsync(string userId, string monthKey, IReadOnlyList<ExpenseItem> expenses, CancellationToken cancellationToken = default)
+    private void WriteExpense(SQLiteConnection db, string user, string month, ExpenseItem item)
     {
-        var normalizedMonth = NormalizeMonthKey(monthKey);
-        if (string.IsNullOrWhiteSpace(normalizedMonth))
-        {
-            return Task.CompletedTask;
-        }
-
-        var normalizedExpenses = NormalizeExpenses(expenses);
-        return SaveSnapshotAsync(userId, ExpensesKind, normalizedMonth, normalizedExpenses, cancellationToken);
+        if (string.IsNullOrWhiteSpace(item.Id)) return;
+        db.Execute("INSERT OR REPLACE INTO offline_expenses (Owner,Month,Id,Day,Updated,Payload) VALUES (?,?,?,?,?,?)",
+            user, month, item.Id, item.Date.DayNumber, item.UpdatedAt.UtcTicks, JsonSerializer.Serialize(item, _jsonOptions));
     }
 
-    public async Task MergeExpensesAsync(string userId, string monthKey, IReadOnlyList<ExpenseItem> expenses, CancellationToken cancellationToken = default)
+    public async Task SaveExpensesAsync(string userId, string monthKey, IReadOnlyList<ExpenseItem> expenses, CancellationToken cancellationToken = default)
     {
-        var normalizedMonth = NormalizeMonthKey(monthKey);
-        if (string.IsNullOrWhiteSpace(normalizedMonth))
+        var month = NormalizeMonthKey(monthKey);
+        var user = NormalizeUserId(userId);
+        if (month.Length == 0 || user.Length == 0) return;
+        var connection = await GetConnectionAsync(cancellationToken);
+        await connection.RunInTransactionAsync(db =>
         {
-            return;
-        }
-
-        var existing = await GetExpensesAsync(userId, normalizedMonth, cancellationToken);
-        var pendingState = await GetPendingExpenseMutationStateForMonthAsync(userId, normalizedMonth, cancellationToken);
-        var serverItems = (expenses ?? [])
-            .Where(item => !string.IsNullOrWhiteSpace(item.Id))
-            .ToArray();
-
-        var byId = serverItems
-            .ToDictionary(item => item.Id, item => item, StringComparer.Ordinal);
-
-        foreach (var localItem in existing)
-        {
-            if (string.IsNullOrWhiteSpace(localItem.Id))
-            {
-                continue;
-            }
-
-            if (byId.ContainsKey(localItem.Id))
-            {
-                continue;
-            }
-
-            var shouldKeepLocalPending = pendingState.CreateIds.Contains(localItem.Id)
-                || pendingState.UpdateIds.Contains(localItem.Id);
-
-            if (!shouldKeepLocalPending)
-            {
-                continue;
-            }
-
-            if (IsOfflineLocalId(localItem.Id)
-                && pendingState.CreateIds.Contains(localItem.Id)
-                && serverItems.Any(serverItem => IsSameExpenseSnapshot(localItem, serverItem)))
-            {
-                continue;
-            }
-
-            byId[localItem.Id] = localItem;
-        }
-
-        await SaveExpensesAsync(userId, normalizedMonth, byId.Values.ToArray(), cancellationToken);
+            db.Execute("DELETE FROM offline_expenses WHERE Owner=? AND Month=?", user, month);
+            foreach (var item in expenses) WriteExpense(db, user, month, item);
+        });
     }
 
-    private async Task<PendingExpenseMutationState> GetPendingExpenseMutationStateForMonthAsync(string userId, string monthKey, CancellationToken cancellationToken)
+    public async Task MergeExpensesAsync(string userId, string monthKey, IReadOnlyList<ExpenseItem> expenses, CancellationToken cancellationToken = default, bool partial = false)
     {
-        var pending = await GetPendingMutationsAsync(userId, 200, cancellationToken);
+        var month = NormalizeMonthKey(monthKey);
+        var user = NormalizeUserId(userId);
+        if (month.Length == 0 || user.Length == 0) return;
+        var connection = await GetConnectionAsync(cancellationToken);
+        await connection.RunInTransactionAsync(db =>
+        {
+            var pending = db.Table<MutationEntity>().Where(m => m.UserId == user && m.ScopeKey == month).ToList();
+            var state = GetPendingState(pending);
+            if (!partial)
+            {
+                var serverIds = expenses.Select(e => e.Id).ToHashSet(StringComparer.Ordinal);
+                foreach (var local in db.QueryScalars<string>("SELECT Id FROM offline_expenses WHERE Owner=? AND Month=?", user, month))
+                    if (!serverIds.Contains(local) && !state.CreateIds.Contains(local) && !state.UpdateIds.Contains(local))
+                        db.Execute("DELETE FROM offline_expenses WHERE Owner=? AND Month=? AND Id=?", user, month, local);
+            }
+            foreach (var item in expenses)
+                if (!state.DeleteIds.Contains(item.Id) && !state.UpdateIds.Contains(item.Id)) WriteExpense(db, user, month, item);
+        });
+    }
+
+    private PendingExpenseMutationState GetPendingState(IEnumerable<MutationEntity> pending)
+    {
         var createIds = new HashSet<string>(StringComparer.Ordinal);
         var updateIds = new HashSet<string>(StringComparer.Ordinal);
         var deleteIds = new HashSet<string>(StringComparer.Ordinal);
 
         foreach (var mutation in pending)
         {
-            if (!string.Equals(NormalizeMonthKey(mutation.ScopeKey), monthKey, StringComparison.Ordinal))
-            {
-                continue;
-            }
-
             switch (mutation.MutationType)
             {
                 case OfflineMutationTypes.ExpenseCreate:
@@ -226,8 +221,30 @@ public sealed class OfflineDataStore(string dataDirectory) : IOfflineDataStore, 
             return [];
         }
 
-        var items = await GetSnapshotAsync<ExpenseItem[]>(userId, ExpensesKind, normalizedMonth, cancellationToken);
-        return NormalizeExpenses(items ?? []);
+        var db = await GetConnectionAsync(cancellationToken);
+        var rows = await db.QueryScalarsAsync<string>("SELECT Payload FROM offline_expenses WHERE Owner=? AND Month=? ORDER BY Day DESC, Updated DESC, Id", NormalizeUserId(userId), normalizedMonth);
+        return rows.Select(row => JsonSerializer.Deserialize<ExpenseItem>(row, _jsonOptions)!).ToArray();
+    }
+
+    public async Task<PagedExpenseResult> GetUnfilteredExpensePageAsync(string userId, string monthKey, int pageNumber, int pageSize, CancellationToken cancellationToken = default)
+    {
+        var db = await GetConnectionAsync(cancellationToken);
+        var user = NormalizeUserId(userId);
+        var month = NormalizeMonthKey(monthKey);
+        PagedExpenseResult result = null!;
+        await db.RunInTransactionAsync(connection =>
+        {
+            // Read the exact JSON number as text. SQLite SUM on real numbers loses decimal precision.
+            var amounts = connection.QueryScalars<string>("SELECT Payload -> '$.amount' FROM offline_expenses WHERE Owner=? AND Month=?", user, month);
+            var total = amounts.Sum(value => decimal.Parse(value, NumberStyles.Float, CultureInfo.InvariantCulture));
+            var pages = Math.Max(1, (int)Math.Ceiling(amounts.Count / (double)pageSize));
+            var page = Math.Clamp(pageNumber, 1, pages);
+            var rows = connection.QueryScalars<string>("SELECT Payload FROM offline_expenses WHERE Owner=? AND Month=? ORDER BY Day DESC, Updated DESC, Id LIMIT ? OFFSET ?",
+                user, month, pageSize, (page - 1) * pageSize);
+            var items = rows.Select(row => JsonSerializer.Deserialize<ExpenseItem>(row, _jsonOptions)!).ToArray();
+            result = new PagedExpenseResult(items, page, pageSize, amounts.Count, total, pages, page > 1, page < pages);
+        });
+        return result;
     }
 
     public async Task UpsertExpenseAsync(string userId, string monthKey, ExpenseItem expense, CancellationToken cancellationToken = default)
@@ -238,14 +255,15 @@ public sealed class OfflineDataStore(string dataDirectory) : IOfflineDataStore, 
             return;
         }
 
-        var existing = await GetExpensesAsync(userId, normalizedMonth, cancellationToken);
-        var byId = existing
-            .Where(item => !string.IsNullOrWhiteSpace(item.Id))
-            .ToDictionary(item => item.Id, item => item, StringComparer.Ordinal);
-
-        byId[expense.Id] = expense;
-        await SaveExpensesAsync(userId, normalizedMonth, byId.Values.ToArray(), cancellationToken);
+        var db = await GetConnectionAsync(cancellationToken);
+        await db.RunInTransactionAsync(c => WriteExpense(c, NormalizeUserId(userId), normalizedMonth, expense));
         await AddAvailableMonthAsync(userId, normalizedMonth, cancellationToken);
+    }
+
+    public async Task<string> GetExpenseMonthAsync(string userId, string expenseId, CancellationToken ct)
+    {
+        var db = await GetConnectionAsync(ct);
+        return await db.ExecuteScalarAsync<string>("SELECT Month FROM offline_expenses WHERE Owner=? AND Id=? ORDER BY Month DESC LIMIT 1", NormalizeUserId(userId), expenseId) ?? "";
     }
 
     public async Task RemoveExpenseAsync(string userId, string monthKey, string expenseId, CancellationToken cancellationToken = default)
@@ -256,12 +274,8 @@ public sealed class OfflineDataStore(string dataDirectory) : IOfflineDataStore, 
             return;
         }
 
-        var existing = await GetExpensesAsync(userId, normalizedMonth, cancellationToken);
-        var next = existing
-            .Where(item => !string.Equals(item.Id, expenseId, StringComparison.Ordinal))
-            .ToArray();
-
-        await SaveExpensesAsync(userId, normalizedMonth, next, cancellationToken);
+        var db = await GetConnectionAsync(cancellationToken);
+        await db.ExecuteAsync("DELETE FROM offline_expenses WHERE Owner=? AND Month=? AND Id=?", NormalizeUserId(userId), normalizedMonth, expenseId);
     }
 
     public async Task<bool> RemoveExpenseAcrossMonthsAsync(string userId, string expenseId, CancellationToken cancellationToken = default)
@@ -272,26 +286,8 @@ public sealed class OfflineDataStore(string dataDirectory) : IOfflineDataStore, 
             return false;
         }
 
-        var months = await GetAvailableMonthsAsync(normalizedUserId, cancellationToken);
-        var removedAny = false;
-
-        foreach (var month in months)
-        {
-            var expenses = await GetExpensesAsync(normalizedUserId, month, cancellationToken);
-            if (!expenses.Any(item => string.Equals(item.Id, expenseId, StringComparison.Ordinal)))
-            {
-                continue;
-            }
-
-            var next = expenses
-                .Where(item => !string.Equals(item.Id, expenseId, StringComparison.Ordinal))
-                .ToArray();
-
-            await SaveExpensesAsync(normalizedUserId, month, next, cancellationToken);
-            removedAny = true;
-        }
-
-        return removedAny;
+        var db = await GetConnectionAsync(cancellationToken);
+        return await db.ExecuteAsync("DELETE FROM offline_expenses WHERE Owner=? AND Id=?", normalizedUserId, expenseId) > 0;
     }
 
     public Task SaveDashboardByCategoryAsync(string userId, string monthKey, IReadOnlyList<DashboardCategoryItem> items, CancellationToken cancellationToken = default)
@@ -513,54 +509,28 @@ public sealed class OfflineDataStore(string dataDirectory) : IOfflineDataStore, 
             return;
         }
 
-        var monthExpenses = await GetExpensesAsync(normalizedUserId, normalizedMonth, cancellationToken);
-        if (monthExpenses.Count > 0)
-        {
-            var remappedExpenses = monthExpenses
-                .Select(item => string.Equals(item.Id, normalizedLocalId, StringComparison.Ordinal)
-                    ? item with { Id = normalizedServerId, UpdatedAt = DateTimeOffset.UtcNow }
-                    : item)
-                .ToArray();
-
-            await SaveExpensesAsync(normalizedUserId, normalizedMonth, remappedExpenses, cancellationToken);
-        }
-
         var connection = await GetConnectionAsync(cancellationToken);
-        var rows = await connection.Table<MutationEntity>()
-            .Where(item => item.UserId == normalizedUserId)
-            .OrderBy(item => item.Id)
-            .ToListAsync();
-
-        foreach (var row in rows)
+        await connection.RunInTransactionAsync(db =>
         {
-            switch (row.MutationType)
+            var json = db.ExecuteScalar<string>("SELECT Payload FROM offline_expenses WHERE Owner=? AND Month=? AND Id=?", normalizedUserId, normalizedMonth, normalizedLocalId);
+            if (json is not null)
             {
-                case OfflineMutationTypes.ExpenseUpdate:
-                {
-                    var payload = TryDeserialize<OfflineExpenseUpdateMutationPayload>(row.PayloadJson);
-                    if (payload is null || !string.Equals(payload.ExpenseId, normalizedLocalId, StringComparison.Ordinal))
-                    {
-                        continue;
-                    }
-
-                    var updatedPayload = payload with { ExpenseId = normalizedServerId };
-                    await UpdateMutationPayloadAsync(connection, row, JsonSerializer.Serialize(updatedPayload, _jsonOptions));
-                    break;
-                }
-                case OfflineMutationTypes.ExpenseDelete:
-                {
-                    var payload = TryDeserialize<OfflineExpenseDeleteMutationPayload>(row.PayloadJson);
-                    if (payload is null || !string.Equals(payload.ExpenseId, normalizedLocalId, StringComparison.Ordinal))
-                    {
-                        continue;
-                    }
-
-                    var updatedPayload = payload with { ExpenseId = normalizedServerId };
-                    await UpdateMutationPayloadAsync(connection, row, JsonSerializer.Serialize(updatedPayload, _jsonOptions));
-                    break;
-                }
+                var local = JsonSerializer.Deserialize<ExpenseItem>(json, _jsonOptions)!;
+                WriteExpense(db, normalizedUserId, normalizedMonth, local with { Id = normalizedServerId, UpdatedAt = DateTimeOffset.UtcNow });
+                db.Execute("DELETE FROM offline_expenses WHERE Owner=? AND Month=? AND Id=?", normalizedUserId, normalizedMonth, normalizedLocalId);
             }
-        }
+
+            var rows = db.Table<MutationEntity>().Where(row => row.UserId == normalizedUserId && row.MutationType != OfflineMutationTypes.ExpenseCreate).ToList();
+            foreach (var row in rows)
+            {
+                if (row.MutationType == OfflineMutationTypes.ExpenseUpdate && TryDeserialize<OfflineExpenseUpdateMutationPayload>(row.PayloadJson) is { } update && update.ExpenseId == normalizedLocalId)
+                    row.PayloadJson = JsonSerializer.Serialize(update with { ExpenseId = normalizedServerId }, _jsonOptions);
+                else if (row.MutationType == OfflineMutationTypes.ExpenseDelete && TryDeserialize<OfflineExpenseDeleteMutationPayload>(row.PayloadJson) is { } delete && delete.ExpenseId == normalizedLocalId)
+                    row.PayloadJson = JsonSerializer.Serialize(delete with { ExpenseId = normalizedServerId }, _jsonOptions);
+                else continue;
+                db.Update(row);
+            }
+        });
     }
 
     public async Task AddDeadLetterMutationAsync(string userId, OfflineMutation mutation, string reason, CancellationToken cancellationToken = default)
@@ -584,12 +554,6 @@ public sealed class OfflineDataStore(string dataDirectory) : IOfflineDataStore, 
         };
 
         await connection.InsertAsync(deadLetter);
-    }
-
-    private static async Task UpdateMutationPayloadAsync(SQLiteAsyncConnection connection, MutationEntity row, string payloadJson)
-    {
-        row.PayloadJson = payloadJson;
-        await connection.UpdateAsync(row);
     }
 
     private async Task SaveSnapshotAsync<T>(string userId, string kind, string scopeKey, T payload, CancellationToken cancellationToken)
@@ -649,30 +613,6 @@ public sealed class OfflineDataStore(string dataDirectory) : IOfflineDataStore, 
     {
         if (_connection is not null) await _connection.CloseAsync();
         _initLock.Dispose();
-    }
-
-    private static IReadOnlyList<ExpenseItem> NormalizeExpenses(IEnumerable<ExpenseItem> expenses)
-    {
-        return (expenses ?? [])
-            .Where(item => !string.IsNullOrWhiteSpace(item.Id))
-            .OrderByDescending(item => item.Date)
-            .ThenByDescending(item => item.UpdatedAt)
-            .ToArray();
-    }
-
-    private static bool IsOfflineLocalId(string? expenseId)
-    {
-        return !string.IsNullOrWhiteSpace(expenseId)
-            && expenseId.StartsWith("offline-", StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static bool IsSameExpenseSnapshot(ExpenseItem left, ExpenseItem right)
-    {
-        return left.Date == right.Date
-            && left.Amount == right.Amount
-            && string.Equals(left.Description?.Trim(), right.Description?.Trim(), StringComparison.OrdinalIgnoreCase)
-            && string.Equals(left.MovementType?.Trim(), right.MovementType?.Trim(), StringComparison.OrdinalIgnoreCase)
-            && string.Equals(left.PaymentMethod?.Trim(), right.PaymentMethod?.Trim(), StringComparison.OrdinalIgnoreCase);
     }
 
     private T? TryDeserialize<T>(string payloadJson)

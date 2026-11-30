@@ -184,7 +184,7 @@ public sealed class ExpenseApiFunctions
         var pm = q.TryGetValue("paymentMethod", out var pmr) ? pmr : null;
         var st = q.TryGetValue("searchTerm", out var str) ? str : null;
 
-        return await FunctionHelpers.JsonAsync(req, HttpStatusCode.OK, await _expenseService.GetExpensesPageAsync(user!.UserId, mk, pn, ps, mt, pm, st, ct), ct);
+        return await FunctionHelpers.JsonAsync(req, HttpStatusCode.OK, await _expenseService.GetExpensesPageAsync(user!.UserId, mk, pn, ps, mt, pm, st, ct, q.TryGetValue("searchMode", out var mode) && mode == "fuzzy"), ct);
     }
 
     [Function("GetExpenseMonths")]
@@ -270,6 +270,16 @@ public sealed class ExpenseApiFunctions
     }
 
     // ── Dashboard ──
+
+    [Function("GetSummary")]
+    public async Task<HttpResponseData> GetDashboardSummaryAsync([HttpTrigger(AuthorizationLevel.Anonymous, "get", Route = "dashboard/summary")] HttpRequestData req, CancellationToken ct)
+    {
+        var (user, err) = await AuthAsync(req, ct); if (err is not null) return err;
+        var q = FunctionHelpers.ParseQuery(req);
+        if (!FunctionHelpers.TryResolveMonth(q.TryGetValue("month", out var m) ? m : null, out var mk))
+            return await FunctionHelpers.JsonAsync(req, HttpStatusCode.BadRequest, new OperationResult(false, "Mes inválido."), ct);
+        return await FunctionHelpers.JsonAsync(req, HttpStatusCode.OK, await _dashboardService.GetSummaryAsync(user!.UserId, mk, ct), ct);
+    }
 
     [Function("GetDashboardByCategory")]
     public async Task<HttpResponseData> GetDashboardAsync([HttpTrigger(AuthorizationLevel.Anonymous, "get", Route = "dashboard/by-category")] HttpRequestData req, CancellationToken ct)
