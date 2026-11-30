@@ -86,7 +86,7 @@ public sealed class CosmosWorkflowTests(CosmosFixture fixture) : IClassFixture<C
     public async Task ExpensePageBenchmarks()
     {
         var repo = new CosmosExpenseRepository(provider, Mock.Of<ICatalogRepository>());
-        var report = new List<string> { "Rows | Operation | p50 ms | p95 ms | RU | HTTP bytes", "---|---|---:|---:|---:|---:" };
+        var report = new List<string> { "Rows | Operation | p50 ms | p95 ms | RU | API page bytes | Web transfer bytes", "---|---|---:|---:|---:|---:|---:" };
         foreach (var count in new[] { 50, 500, 5000 })
         {
             var user = "bench-" + count;
@@ -105,24 +105,28 @@ public sealed class CosmosWorkflowTests(CosmosFixture fixture) : IClassFixture<C
                 var times = new List<double>();
                 var initial = fixture.Meter.Total;
                 int bytes = 0;
+                int webBytes = 0;
                 for (var trial = 0; trial < 10; trial++)
                 {
                     var watch = System.Diagnostics.Stopwatch.StartNew();
                     PagedExpenseResult page;
+                    IReadOnlyList<ExpenseItem>? original = null;
                     if (paged) page = await repo.GetExpensesPageAsync(user, "2023-01", 1, 5, null, null, null, default);
                     else
                     {
                         var all = await repo.GetExpensesAsync(user, "2023-01", default);
+                        original = all;
                         page = new PagedExpenseResult(all.Take(5).ToArray(), 1, 5, all.Count, all.Sum(e => e.Amount), count / 5, false, true);
                     }
                     times.Add(watch.Elapsed.TotalMilliseconds);
+                    if (trial == 0 && original is not null) webBytes = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(original).Length;
                     Assert.Equal(count, page.TotalCount);
                     Assert.Equal(count * 10m, page.TotalAmount);
                     Assert.Equal(5, page.Items.Count);
                     bytes = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(page).Length;
                 }
                 times.Sort();
-                report.Add($"{count} | {(paged ? "paged" : "baseline")} | {times[4]:F1} | {times[9]:F1} | {(fixture.Meter.Total - initial) / times.Count:F2} | {bytes}");
+                report.Add($"{count} | {(paged ? "paged" : "baseline")} | {times[4]:F1} | {times[9]:F1} | {(fixture.Meter.Total - initial) / times.Count:F2} | {bytes} | {(paged ? bytes : webBytes)}");
             }
         }
         var markdown = string.Join(Environment.NewLine, report);

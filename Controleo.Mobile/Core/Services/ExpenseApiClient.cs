@@ -1328,6 +1328,9 @@ public sealed class ExpenseApiClient : IExpenseApiClient
             return new PagedExpenseResult([], 1, pageSize, 0, 0m, 1, false, false);
         }
 
+        if (string.IsNullOrWhiteSpace(movementType) && string.IsNullOrWhiteSpace(paymentMethod) && string.IsNullOrWhiteSpace(searchTerm))
+            return await offlineDataStore.GetUnfilteredExpensePageAsync(userId!, monthKey, pageNumber, pageSize, cancellationToken);
+
         var localExpenses = await offlineDataStore.GetExpensesAsync(userId!, monthKey, cancellationToken);
         var filtered = localExpenses
             .Where(item => string.IsNullOrWhiteSpace(movementType) || string.Equals(item.MovementType, movementType, StringComparison.OrdinalIgnoreCase))

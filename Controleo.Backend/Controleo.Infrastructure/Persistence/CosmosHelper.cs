@@ -5,7 +5,7 @@ internal static class CosmosHelper
 {
     public static async Task<List<T>> QueryAsync<T>(Container container, QueryDefinition query, CancellationToken ct, PartitionKey? partition = null)
     {
-        var it = container.GetItemQueryIterator<T>(query, requestOptions: new QueryRequestOptions { PartitionKey = partition }); var r = new List<T>();
+        var it = container.GetItemQueryIterator<T>(query, requestOptions: new QueryRequestOptions { PartitionKey = partition, MaxItemCount = partition.HasValue ? -1 : null }); var r = new List<T>();
         while (it.HasMoreResults) { var resp = await it.ReadNextAsync(ct); r.AddRange(resp); }
         return r;
     }

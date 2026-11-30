@@ -80,7 +80,8 @@ export class ExpensesPageComponent {
     });
 
     this.loadCatalogs();
-    this.refreshMonthsAndLoad();
+    this.refreshMonths();
+    this.loadPage();
   }
 
   get monthLabelText(): string {
@@ -145,14 +146,6 @@ export class ExpensesPageComponent {
 
   get totalFilteredAmount(): number {
     return this.totalAmount;
-  }
-
-  get maxFilteredAmount(): number {
-    return this.filteredItems.length ? Math.max(...this.filteredItems.map((item) => item.amount)) : 0;
-  }
-
-  get averageFilteredAmount(): number {
-    return this.filteredItems.length ? this.totalFilteredAmount / this.filteredItems.length : 0;
   }
 
   get movementFilterItems(): SelectorOptionItem[] {
@@ -426,26 +419,24 @@ export class ExpensesPageComponent {
     return item.id;
   }
 
-  private refreshMonthsAndLoad(): void {
+  private refreshMonths(): void {
     const currentMonth = monthKeyFromDate(new Date());
 
     this.api.getAvailableMonths().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (months) => {
         const normalizedMonths = Array.from(new Set([...months, currentMonth])).sort((left, right) => left.localeCompare(right));
         this.months = normalizedMonths;
-        this.selectedMonth = currentMonth;
-        this.loadPage();
+
       },
       error: () => {
         this.months = [currentMonth];
-        this.selectedMonth = currentMonth;
-        this.loadPage();
+
       }
     });
   }
 
   private loadCatalogs(): void {
-    this.api.getCatalogs().subscribe({
+    this.api.getCatalogs().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (catalog) => {
         this.movementTypes = catalog.movementTypes;
         this.paymentMethods = catalog.paymentMethods;
@@ -466,7 +457,6 @@ export class ExpensesPageComponent {
     this.loadFailed = false;
     const selectedMovementType = this.activeMovementType || undefined;
     const selectedPaymentMethod = this.activePaymentMethod || undefined;
-
 
     this.pageRequest = this.api
       .getExpensesPage(

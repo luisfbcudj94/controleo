@@ -218,6 +218,27 @@ public sealed class OfflineDataStore(string dataDirectory) : IOfflineDataStore, 
         return rows.Select(row => JsonSerializer.Deserialize<ExpenseItem>(row, _jsonOptions)!).ToArray();
     }
 
+    public async Task<PagedExpenseResult> GetUnfilteredExpensePageAsync(string userId, string monthKey, int pageNumber, int pageSize, CancellationToken cancellationToken = default)
+    {
+        var db = await GetConnectionAsync(cancellationToken);
+        var user = NormalizeUserId(userId);
+        var month = NormalizeMonthKey(monthKey);
+        PagedExpenseResult result = null!;
+        await db.RunInTransactionAsync(connection =>
+        {
+            // Read the exact JSON number as text. SQLite SUM on real numbers loses decimal precision.
+            var amounts = connection.QueryScalars<string>("SELECT Payload -> '$.amount' FROM offline_expenses WHERE Owner=? AND Month=?", user, month);
+            var total = amounts.Sum(value => decimal.Parse(value, NumberStyles.Float, CultureInfo.InvariantCulture));
+            var pages = Math.Max(1, (int)Math.Ceiling(amounts.Count / (double)pageSize));
+            var page = Math.Clamp(pageNumber, 1, pages);
+            var rows = connection.QueryScalars<string>("SELECT Payload FROM offline_expenses WHERE Owner=? AND Month=? ORDER BY Day DESC, Updated DESC, Id LIMIT ? OFFSET ?",
+                user, month, pageSize, (page - 1) * pageSize);
+            var items = rows.Select(row => JsonSerializer.Deserialize<ExpenseItem>(row, _jsonOptions)!).ToArray();
+            result = new PagedExpenseResult(items, page, pageSize, amounts.Count, total, pages, page > 1, page < pages);
+        });
+        return result;
+    }
+
     public async Task UpsertExpenseAsync(string userId, string monthKey, ExpenseItem expense, CancellationToken cancellationToken = default)
     {
         var normalizedMonth = NormalizeMonthKey(monthKey);
@@ -494,10 +515,10 @@ public sealed class OfflineDataStore(string dataDirectory) : IOfflineDataStore, 
             var rows = db.Table<MutationEntity>().Where(row => row.UserId == normalizedUserId && row.MutationType != OfflineMutationTypes.ExpenseCreate).ToList();
             foreach (var row in rows)
             {
-                if (row.MutationType == OfflineMutationTypes.ExpenseUpdate && TryDeserialize<OfflineExpenseUpdateMutationPayload>(row.PayloadJson) is { } update && update.ExpenseId == localExpenseId)
-                    row.PayloadJson = JsonSerializer.Serialize(update with { ExpenseId = serverExpenseId }, _jsonOptions);
-                else if (row.MutationType == OfflineMutationTypes.ExpenseDelete && TryDeserialize<OfflineExpenseDeleteMutationPayload>(row.PayloadJson) is { } delete && delete.ExpenseId == localExpenseId)
-                    row.PayloadJson = JsonSerializer.Serialize(delete with { ExpenseId = serverExpenseId }, _jsonOptions);
+                if (row.MutationType == OfflineMutationTypes.ExpenseUpdate && TryDeserialize<OfflineExpenseUpdateMutationPayload>(row.PayloadJson) is { } update && update.ExpenseId == normalizedLocalId)
+                    row.PayloadJson = JsonSerializer.Serialize(update with { ExpenseId = normalizedServerId }, _jsonOptions);
+                else if (row.MutationType == OfflineMutationTypes.ExpenseDelete && TryDeserialize<OfflineExpenseDeleteMutationPayload>(row.PayloadJson) is { } delete && delete.ExpenseId == normalizedLocalId)
+                    row.PayloadJson = JsonSerializer.Serialize(delete with { ExpenseId = normalizedServerId }, _jsonOptions);
                 else continue;
                 db.Update(row);
             }

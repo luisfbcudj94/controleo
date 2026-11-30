@@ -15,6 +15,7 @@ public interface IOfflineDataStore
 
     Task SaveExpensesAsync(string userId, string monthKey, IReadOnlyList<ExpenseItem> expenses, CancellationToken cancellationToken = default);
     Task MergeExpensesAsync(string userId, string monthKey, IReadOnlyList<ExpenseItem> expenses, CancellationToken cancellationToken = default, bool partial = false);
+    Task<PagedExpenseResult> GetUnfilteredExpensePageAsync(string userId, string monthKey, int pageNumber, int pageSize, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<ExpenseItem>> GetExpensesAsync(string userId, string monthKey, CancellationToken cancellationToken = default);
     Task UpsertExpenseAsync(string userId, string monthKey, ExpenseItem expense, CancellationToken cancellationToken = default);
     Task<string> GetExpenseMonthAsync(string userId, string expenseId, CancellationToken ct);

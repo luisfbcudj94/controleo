@@ -127,18 +127,23 @@ public sealed class CosmosExpenseRepository(CosmosContainerProvider p, ICatalogR
         var pageDates = new List<string?>();
         var preceding = 0;
         var skipWithinDay = 0;
-        foreach (var day in days.OrderByDescending(d => DateOnly.TryParse(d.Date, out var date) ? date : DateOnly.FromDateTime(DateTime.UtcNow)))
+        var fallbackDate = DateOnly.FromDateTime(DateTime.UtcNow);
+        var calendarDays = days.GroupBy(d => DateOnly.TryParse(d.Date, out var date) ? date : fallbackDate);
+        foreach (var day in calendarDays.OrderByDescending(group => group.Key))
         {
-            if (preceding + day.Records > offset && preceding < offset + ps)
+            var records = day.Sum(d => d.Records);
+            if (preceding + records > offset && preceding < offset + ps)
             {
                 if (pageDates.Count == 0) skipWithinDay = offset - preceding;
-                pageDates.Add(day.Date);
+                pageDates.AddRange(day.Select(d => d.Date));
             }
-            preceding += day.Records;
+            preceding += records;
         }
 
         var rows = pageDates.Count == 0 ? [] : await CosmosHelper.QueryAsync<ExpenseDocument>(p.Expenses,
-            Query("SELECT *", " AND ARRAY_CONTAINS(@dates, IS_DEFINED(c.date) ? c.date : null)").WithParameter("@dates", pageDates), ct, partition);
+            Query("SELECT *", pageDates.Contains(null)
+                ? " AND (NOT IS_DEFINED(c.date) OR ARRAY_CONTAINS(@dates, c.date))"
+                : " AND ARRAY_CONTAINS(@dates, c.date)").WithParameter("@dates", pageDates), ct, partition);
         var items = rows.Select(MapExpense).OfType<ExpenseItem>().OrderByDescending(e => e.Date)
             .ThenByDescending(e => e.UpdatedAt).ThenBy(e => e.Id, StringComparer.Ordinal).Skip(skipWithinDay).Take(ps).ToArray();
         return new PagedExpenseResult(items, page, ps, count, days.Sum(d => d.Amount), pages, page > 1, page < pages);
