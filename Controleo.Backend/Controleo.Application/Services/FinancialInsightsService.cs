@@ -222,6 +222,10 @@ public sealed class FinancialInsightsService(
             ? 0m
             : Math.Round(categoryGroups[0].Amount / totalSpent, 4, MidpointRounding.AwayFromZero);
 
+        var months = new List<string>();
+        for (var month = new DateOnly(startDate.Year, startDate.Month, 1); month <= endDate; month = month.AddMonths(1))
+            months.Add(month.ToString("yyyy-MM", CultureInfo.InvariantCulture));
+        var history = await budgetRepository.GetMonthlyBudgetsAsync(userId, months, ct);
         decimal scaledBudgetTotal = 0;
         decimal budgetTrackedSpent = 0;
         for (var month = new DateOnly(startDate.Year, startDate.Month, 1); month <= endDate; month = month.AddMonths(1))
@@ -229,7 +233,7 @@ public sealed class FinancialInsightsService(
             var daysInMonth = DateTime.DaysInMonth(month.Year, month.Month);
             var firstDay = Math.Max(month.DayNumber, startDate.DayNumber);
             var lastDay = Math.Min(month.DayNumber + daysInMonth - 1, endDate.DayNumber);
-            var budgets = await budgetRepository.GetBudgetsAsync(userId, ct, month.ToString("yyyy-MM", CultureInfo.InvariantCulture));
+            var budgets = history[month.ToString("yyyy-MM", CultureInfo.InvariantCulture)];
             var active = budgets.Where(b => b.Amount > 0).ToArray();
             scaledBudgetTotal += active.Sum(b => b.Amount) * (lastDay - firstDay + 1) / daysInMonth;
             var categories = active.Select(b => b.MovementType.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);

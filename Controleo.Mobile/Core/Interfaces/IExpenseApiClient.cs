@@ -12,8 +12,7 @@ public interface IExpenseApiClient
     Task<SaveExpenseResult> SaveExpenseAsync(ExpenseEntryRequest request, CancellationToken cancellationToken);
     Task<OperationResult> UpdateExpenseAsync(string id, ExpenseEntryRequest request, CancellationToken cancellationToken);
     Task<OperationResult> DeleteExpenseAsync(string id, CancellationToken cancellationToken);
-    Task<IReadOnlyList<DashboardCategoryItem>> GetDashboardByCategoryAsync(string monthKey, CancellationToken cancellationToken);
-    Task<IReadOnlyList<DashboardPaymentMethodItem>> GetDashboardByPaymentMethodAsync(string monthKey, CancellationToken cancellationToken);
+    Task<DashboardSummary> GetDashboardSummaryAsync(string monthKey, CancellationToken cancellationToken);
     Task<IReadOnlyList<BudgetItem>> GetBudgetsAsync(CancellationToken cancellationToken);
     Task<OperationResult> UpsertBudgetAsync(string movementType, decimal amount, CancellationToken cancellationToken);
     Task<OperationResult> DeleteBudgetAsync(string movementType, CancellationToken cancellationToken);

@@ -59,13 +59,14 @@ export class ApiService {
     pageSize: number,
     movementType?: string,
     searchTerm?: string,
-    paymentMethod?: string
+    paymentMethod?: string,
+    fuzzy = false
   ): Observable<PagedExpenseResult> {
     const movement = movementType ? `&movementType=${encodeURIComponent(movementType)}` : '';
     const search = searchTerm ? `&searchTerm=${encodeURIComponent(searchTerm)}` : '';
     const payment = paymentMethod ? `&paymentMethod=${encodeURIComponent(paymentMethod)}` : '';
     return this.http.get<PagedExpenseResult>(
-      `${this.baseUrl}/api/expenses/paged?month=${encodeURIComponent(month)}&pageNumber=${pageNumber}&pageSize=${pageSize}${movement}${payment}${search}`
+      `${this.baseUrl}/api/expenses/paged?month=${encodeURIComponent(month)}&pageNumber=${pageNumber}&pageSize=${pageSize}${movement}${payment}${search}${fuzzy ? '&searchMode=fuzzy' : ''}`
     );
   }
 
@@ -91,6 +92,11 @@ export class ApiService {
 
   deleteBudget(movementType: string): Observable<OperationResult> {
     return this.http.delete<OperationResult>(`${this.baseUrl}/api/budgets/${encodeURIComponent(movementType)}`);
+  }
+
+  getDashboardSummary(month: string) {
+    return this.http.get<{ categories: DashboardCategoryItem[]; payments: DashboardPaymentMethodItem[] }>(
+      `${this.baseUrl}/api/dashboard/summary?month=${encodeURIComponent(month)}`);
   }
 
   getDashboardByCategory(month: string): Observable<DashboardCategoryItem[]> {

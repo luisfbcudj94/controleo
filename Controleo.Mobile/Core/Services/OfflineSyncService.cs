@@ -67,13 +67,14 @@ public sealed class OfflineSyncService : IOfflineSyncService, IDisposable
 
             long cursor = 0;
             var blockedExpenses = new HashSet<string>(StringComparer.Ordinal);
+            var batch = new Queue<OfflineMutation>();
             while (_connectivityService.IsOnline && !_disposed)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 if (_authService.CurrentUserId != userId) break;
-                var pending = await _offlineDataStore.GetPendingMutationsAsync(userId, 1, cancellationToken, cursor);
-                var mutation = pending.FirstOrDefault();
-                if (mutation is null) break;
+                if (batch.Count == 0)
+                    batch = new Queue<OfflineMutation>(await _offlineDataStore.GetPendingMutationsAsync(userId, 32, cancellationToken, cursor));
+                if (!batch.TryDequeue(out var mutation)) break;
                 cursor = mutation.Id;
                 var expenseId = mutation.MutationType switch
                 {
@@ -114,6 +115,7 @@ public sealed class OfflineSyncService : IOfflineSyncService, IDisposable
                 if (shouldRemove)
                 {
                     await _offlineDataStore.MarkMutationSucceededAsync(mutation.Id, cancellationToken);
+                    if (mutation.MutationType == OfflineMutationTypes.ExpenseCreate && batch.Any(m => m.MutationType != OfflineMutationTypes.ExpenseCreate)) batch.Clear();
                 }
                 else
                 {

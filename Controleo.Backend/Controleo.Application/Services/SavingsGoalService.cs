@@ -13,15 +13,17 @@ public sealed class SavingsGoalService(
     public async Task<IReadOnlyList<GoalProgressResponse>> GetAllGoalsAsync(string userId, CancellationToken ct)
     {
         var goals = await goalRepo.GetGoalsAsync(userId, ct);
+        if (goals.Count == 0) return [];
+        var byGoal = (await goalRepo.GetContributionsAsync(userId, null, ct)).ToLookup(c => c.GoalId);
         var profile = await profileRepo.GetAsync(userId, ct);
-        var monthlyIncome = profile?.MonthlyIncome;
-        var avgExpenses = await ComputeAverageMonthlyExpensesAsync(userId, ct);
-        var available = monthlyIncome.HasValue ? monthlyIncome.Value - avgExpenses : (decimal?)null;
+        decimal? available = profile?.MonthlyIncome is decimal income
+            ? income - await ComputeAverageMonthlyExpensesAsync(userId, ct)
+            : null;
 
         var results = new List<GoalProgressResponse>(goals.Count);
         foreach (var g in goals)
         {
-            var contributions = await goalRepo.GetContributionsAsync(userId, g.Id, ct);
+            var contributions = byGoal[g.Id].ToArray();
             results.Add(BuildProgress(g, contributions, available));
         }
         return results;
@@ -33,9 +35,9 @@ public sealed class SavingsGoalService(
         if (goal is null) return null;
 
         var profile = await profileRepo.GetAsync(userId, ct);
-        var monthlyIncome = profile?.MonthlyIncome;
-        var avgExpenses = await ComputeAverageMonthlyExpensesAsync(userId, ct);
-        var available = monthlyIncome.HasValue ? monthlyIncome.Value - avgExpenses : (decimal?)null;
+        decimal? available = profile?.MonthlyIncome is decimal income
+            ? income - await ComputeAverageMonthlyExpensesAsync(userId, ct)
+            : null;
         var contributions = await goalRepo.GetContributionsAsync(userId, goalId, ct);
         return BuildProgress(goal, contributions, available);
     }
