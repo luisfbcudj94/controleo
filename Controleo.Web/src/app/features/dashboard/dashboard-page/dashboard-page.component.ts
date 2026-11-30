@@ -1,11 +1,9 @@
 import { Component } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { MonthlySummaryComponent } from '../monthly-summary.component';
 import { CommonModule } from '@angular/common';
 import { ApiService } from '../../../core/services/api.service';
 import { DashboardCategoryItem, DashboardPaymentMethodItem, ExpenseItem, MovementTypeConfig, PaymentMethodConfig } from '../../../core/models/api.models';
 import { firstMonthOfAvailable, monthKeyFromDate, monthLabel } from '../../../core/utils/month.utils';
-import { forkJoin, catchError, of } from 'rxjs';
 import { resolveMovementColor, resolveMovementIcon, resolvePaymentIcon, stableCatalogIndex } from '../../../core/utils/catalog-visual.utils';
 import { SelectorModalComponent } from '../../../shared/ui/selector-modal/selector-modal.component';
 
@@ -35,7 +33,7 @@ interface DashboardMobileRow {
 
 @Component({
   selector: 'app-dashboard-page',
-  imports: [CommonModule, RouterLink, MonthlySummaryComponent, SelectorModalComponent],
+  imports: [CommonModule, RouterLink, SelectorModalComponent],
   templateUrl: './dashboard-page.component.html',
   styleUrl: './dashboard-page.component.scss'
 })
@@ -105,6 +103,10 @@ export class DashboardPageComponent {
 
   get totalSpent(): number {
     return this.categoryRows.reduce((sum, row) => sum + row.expenseTotal, 0);
+  }
+
+  get unbudgetedSpend(): number {
+    return this.categoryRows.reduce((sum, row) => sum + (row.budgetTotal <= 0 ? row.expenseTotal : 0), 0);
   }
 
   get available(): number {
@@ -462,32 +464,13 @@ export class DashboardPageComponent {
     });
   }
 
-  previousTotal: number | null = null;
-  largestChange: { category: string; amount: number } | null = null;
   loadData(): void {
     this.message = '';
     const selected = this.selectedMonth;
-    const [year, month] = selected.split('-').map(Number);
-    const previous = monthKeyFromDate(new Date(year, month - 2, 1));
-    this.previousTotal = null;
-    this.largestChange = null;
     this.loading = true;
-
-    forkJoin({
-      previousRows: this.months.includes(previous)
-        ? this.api.getDashboardByCategory(previous).pipe(catchError(() => of(null)))
-        : of(null),
-      summary: this.api.getDashboardSummary(selected)
-    }).subscribe({
-      next: ({ summary: { categories, payments }, previousRows }) => {
+    this.api.getDashboardSummary(selected).subscribe({
+      next: ({ categories, payments }) => {
         if (this.selectedMonth !== selected) return;
-        if (previousRows) {
-          this.previousTotal = previousRows.reduce((sum, row) => sum + row.expenseTotal, 0);
-          const differences = new Map(previousRows.map(row => [row.movementType, -row.expenseTotal]));
-          for (const row of categories) differences.set(row.movementType, (differences.get(row.movementType) ?? 0) + row.expenseTotal);
-          const largest = [...differences].sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))[0];
-          if (largest && largest[1]) this.largestChange = { category: largest[0], amount: largest[1] };
-        }
         this.categoryRows = categories;
         this.paymentRows = payments;
         this.normalizeDistributionPageNumber();
