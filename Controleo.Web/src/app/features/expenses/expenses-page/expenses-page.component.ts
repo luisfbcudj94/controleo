@@ -426,11 +426,9 @@ export class ExpensesPageComponent {
       next: (months) => {
         const normalizedMonths = Array.from(new Set([...months, currentMonth])).sort((left, right) => left.localeCompare(right));
         this.months = normalizedMonths;
-
       },
       error: () => {
         this.months = [currentMonth];
-
       }
     });
   }

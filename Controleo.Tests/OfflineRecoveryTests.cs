@@ -73,6 +73,7 @@ public class OfflineRecoveryTests
             {
                 legacy.Execute("CREATE TABLE offline_snapshots(Id TEXT PRIMARY KEY, UserId TEXT, Kind TEXT, ScopeKey TEXT, PayloadJson TEXT, UpdatedAt TEXT)");
                 legacy.Execute("INSERT INTO offline_snapshots VALUES(?, ?, 'expenses', ?, ?, '')", "old", "owner", month, payload);
+                legacy.Execute("INSERT INTO offline_snapshots VALUES(?, ?, 'expenses', ?, ?, '')", "damaged", "owner", "2024-01", "{");
             }
             await using (var store = new OfflineDataStore(dir.FullName))
             {

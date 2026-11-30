@@ -97,59 +97,67 @@ public sealed class CosmosExpenseRepository(CosmosContainerProvider p, ICatalogR
     public async Task<PagedExpenseResult> GetExpensesPageAsync(string userId, string mk, int pn, int ps, string? mt, string? pm, string? st, CancellationToken ct, bool fuzzy = false)
     {
         await EnsureRecurringAsync(userId, mk, ct);
-        var where = " FROM c WHERE c.monthKey = @mk AND c.userId = @uid";
+        var partition = new PartitionKey(mk);
+        var where = " FROM c WHERE c.userId = @uid";
         if (!string.IsNullOrWhiteSpace(mt)) where += " AND STRINGEQUALS(TRIM(c.movementType), @mt, true)";
         if (!string.IsNullOrWhiteSpace(pm)) where += " AND STRINGEQUALS(TRIM(c.paymentMethod), @pm, true)";
         if (!fuzzy && !string.IsNullOrWhiteSpace(st)) where += " AND CONTAINS(c.description, @st, true)";
         QueryDefinition Query(string select, string suffix = "") => new QueryDefinition(select + where + suffix)
-            .WithParameter("@mk", mk).WithParameter("@uid", userId)
-            .WithParameter("@mt", mt?.Trim()).WithParameter("@pm", pm?.Trim()).WithParameter("@st", st?.Trim());
+            .WithParameter("@uid", userId).WithParameter("@mt", mt?.Trim())
+            .WithParameter("@pm", pm?.Trim()).WithParameter("@st", st?.Trim());
 
-        var partition = new PartitionKey(mk);
-        if (fuzzy && !string.IsNullOrWhiteSpace(st))
+        var search = fuzzy && !string.IsNullOrWhiteSpace(st) ? new ExpenseSearch(st) : null;
+        PagedExpenseResult PageInMemory(IEnumerable<ExpenseDocument> documents)
         {
-            var documents = await CosmosHelper.QueryAsync<ExpenseDocument>(p.Expenses, Query("SELECT *"), ct, partition);
-            var search = new ExpenseSearch(st);
-            var matches = documents.Select(MapExpense).OfType<ExpenseItem>().Where(search.Matches)
-                .OrderByDescending(e => e.Date).ThenByDescending(e => e.UpdatedAt).ThenBy(e => e.Id, StringComparer.Ordinal).ToArray();
-            var last = Math.Max(1, (int)Math.Ceiling(matches.Length / (double)ps));
-            var number = Math.Clamp(pn, 1, last);
-            return new PagedExpenseResult(matches.Skip((number - 1) * ps).Take(ps).ToArray(), number, ps,
-                matches.Length, matches.Sum(e => e.Amount), last, number > 1, number < last);
+            var matches = OrderedExpenses(documents).Where(item => search?.Matches(item) ?? true).ToArray();
+            var pages = Math.Max(1, (int)Math.Ceiling(matches.Length / (double)ps));
+            var page = Math.Clamp(pn, 1, pages);
+            return new PagedExpenseResult(matches.Skip((page - 1) * ps).Take(ps).ToArray(), page, ps,
+                matches.Length, matches.Sum(e => e.Amount), pages, page > 1, page < pages);
         }
 
-        var days = await CosmosHelper.QueryAsync<DayTotals>(p.Expenses,
-            Query("SELECT c.date, COUNT(1) AS records, SUM(c.amount) AS amount", " GROUP BY c.date"), ct, partition);
-        var count = days.Sum(d => d.Records);
-        var pages = Math.Max(1, (int)Math.Ceiling(count / (double)ps));
-        var page = Math.Clamp(pn, 1, pages);
-        var offset = (page - 1) * ps;
-        var pageDates = new List<string?>();
-        var preceding = 0;
-        var skipWithinDay = 0;
-        var fallbackDate = DateOnly.FromDateTime(DateTime.UtcNow);
-        var calendarDays = days.GroupBy(d => DateOnly.TryParse(d.Date, out var date) ? date : fallbackDate);
-        foreach (var day in calendarDays.OrderByDescending(group => group.Key))
-        {
-            var records = day.Sum(d => d.Records);
-            if (preceding + records > offset && preceding < offset + ps)
-            {
-                if (pageDates.Count == 0) skipWithinDay = offset - preceding;
-                pageDates.AddRange(day.Select(d => d.Date));
-            }
-            preceding += records;
-        }
+        // One read serves small months, including older records without an ISO date.
+        const int probeSize = 51;
+        var probe = await CosmosHelper.QueryAsync<ExpenseDocument>(p.Expenses,
+            Query(search is null ? $"SELECT TOP {probeSize} *" : "SELECT *"), ct, partition);
+        if (probe.Count < probeSize || search is not null) return PageInMemory(probe);
 
-        var rows = pageDates.Count == 0 ? [] : await CosmosHelper.QueryAsync<ExpenseDocument>(p.Expenses,
-            Query("SELECT *", pageDates.Contains(null)
-                ? " AND (NOT IS_DEFINED(c.date) OR ARRAY_CONTAINS(@dates, c.date))"
-                : " AND ARRAY_CONTAINS(@dates, c.date)").WithParameter("@dates", pageDates), ct, partition);
-        var items = rows.Select(MapExpense).OfType<ExpenseItem>().OrderByDescending(e => e.Date)
-            .ThenByDescending(e => e.UpdatedAt).ThenBy(e => e.Id, StringComparer.Ordinal).Skip(skipWithinDay).Take(ps).ToArray();
-        return new PagedExpenseResult(items, page, ps, count, days.Sum(d => d.Amount), pages, page > 1, page < pages);
+        var totals = (await CosmosHelper.QueryAsync<ExpenseTotals>(p.Expenses,
+            Query("SELECT COUNT(1) AS records, SUM(c.amount) AS amount"), ct, partition)).Single();
+        var monthStart = DateOnly.ParseExact(mk + "-01", "yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var daysInMonth = DateTime.DaysInMonth(monthStart.Year, monthStart.Month);
+        var dateParameters = Enumerable.Range(0, daysInMonth).Select(i => "@day" + i).ToArray();
+        var validDates = Query("SELECT VALUE COUNT(1)", $" AND c.date IN ({string.Join(",", dateParameters)})");
+        for (var i = 0; i < daysInMonth; i++)
+            validDates.WithParameter(dateParameters[i], monthStart.AddDays(i).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        var canonicalCount = (await CosmosHelper.QueryAsync<int>(p.Expenses, validDates, ct, partition)).Single();
+        if (canonicalCount != totals.Records)
+            return PageInMemory(await CosmosHelper.QueryAsync<ExpenseDocument>(p.Expenses, Query("SELECT *"), ct, partition));
+
+        var pageCount = Math.Max(1, (int)Math.Ceiling(totals.Records / (double)ps));
+        var pageNumber = Math.Clamp(pn, 1, pageCount);
+        var offset = (pageNumber - 1) * ps;
+        var dates = await CosmosHelper.QueryAsync<string>(p.Expenses,
+            Query("SELECT VALUE c.date", " ORDER BY c.date DESC OFFSET @offset LIMIT @size")
+                .WithParameter("@offset", offset).WithParameter("@size", ps), ct, partition);
+        if (dates.Count == 0)
+            return PageInMemory(await CosmosHelper.QueryAsync<ExpenseDocument>(p.Expenses, Query("SELECT *"), ct, partition));
+
+        var preceding = offset == 0 ? 0 : (await CosmosHelper.QueryAsync<int>(p.Expenses,
+            Query("SELECT VALUE COUNT(1)", " AND c.date > @first").WithParameter("@first", dates[0]), ct, partition)).Single();
+        var rows = await CosmosHelper.QueryAsync<ExpenseDocument>(p.Expenses,
+            Query("SELECT *", " AND c.date >= @last AND c.date <= @first")
+                .WithParameter("@last", dates[^1]).WithParameter("@first", dates[0]), ct, partition);
+        var items = OrderedExpenses(rows).Skip(Math.Max(0, offset - preceding)).Take(ps).ToArray();
+        return new PagedExpenseResult(items, pageNumber, ps, totals.Records, totals.Amount,
+            pageCount, pageNumber > 1, pageNumber < pageCount);
     }
 
-    private sealed record DayTotals(string? Date, int Records, decimal Amount);
+    private static IOrderedEnumerable<ExpenseItem> OrderedExpenses(IEnumerable<ExpenseDocument> rows) =>
+        rows.Select(MapExpense).OfType<ExpenseItem>().OrderByDescending(e => e.Date)
+            .ThenByDescending(e => e.UpdatedAt).ThenBy(e => e.Id, StringComparer.Ordinal);
+
+    private sealed record ExpenseTotals(int Records, decimal Amount);
 
     public async Task<IReadOnlyList<string>> GetAvailableMonthKeysAsync(string userId, CancellationToken ct)
     {

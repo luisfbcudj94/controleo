@@ -100,12 +100,11 @@ public sealed class CosmosWorkflowTests(CosmosFixture fixture) : IClassFixture<C
                 using var result = await batch.ExecuteAsync();
                 Assert.True(result.IsSuccessStatusCode, result.ErrorMessage);
             }
-            foreach (var select in new[] { "SELECT COUNT(1) AS records, SUM(c.amount) AS amount", "SELECT c.id,c.date,c.updatedAt,c.amount", "SELECT *" })
+            var expected = await repo.GetExpensesAsync(user, "2023-01", default);
+            foreach (var pageNumber in new[] { 1, 2, count / 5 })
             {
-                var query = new QueryDefinition(select + " FROM c WHERE c.userId=@uid").WithParameter("@uid", user);
-                var initialCharge = fixture.Meter.Total;
-                await CosmosHelper.QueryAsync<Newtonsoft.Json.Linq.JObject>(provider.Expenses, query, default, new PartitionKey("2023-01"));
-                report.Add($"{count} | {select} | — | — | {fixture.Meter.Total - initialCharge:F2} | — | —");
+                var result = await repo.GetExpensesPageAsync(user, "2023-01", pageNumber, 5, null, null, null, default);
+                Assert.Equal(expected.Skip((pageNumber - 1) * 5).Take(5).Select(e => e.Id), result.Items.Select(e => e.Id));
             }
             foreach (var paged in new[] { false, true })
             {

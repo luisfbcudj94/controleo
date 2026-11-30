@@ -56,8 +56,9 @@ public sealed class OfflineDataStore(string dataDirectory) : IOfflineDataStore, 
                 db.Execute("CREATE INDEX IF NOT EXISTS ix_expense_month_date ON offline_expenses(Owner, Month, Day DESC, Updated DESC)");
                 foreach (var snapshot in db.Table<SnapshotEntity>().Where(row => row.Kind == ExpensesKind).ToList())
                 {
-                    var items = JsonSerializer.Deserialize<ExpenseItem[]>(snapshot.PayloadJson, _jsonOptions)
-                        ?? throw new InvalidDataException("Invalid offline expense snapshot.");
+                    // Keep unreadable legacy data for recovery without blocking other months or the queue.
+                    var items = TryDeserialize<ExpenseItem[]>(snapshot.PayloadJson);
+                    if (items is null || items.Any(item => item is null || string.IsNullOrWhiteSpace(item.Id))) continue;
                     foreach (var item in items) WriteExpense(db, snapshot.UserId, snapshot.ScopeKey, item);
                     db.Delete(snapshot);
                 }
@@ -106,15 +107,22 @@ public sealed class OfflineDataStore(string dataDirectory) : IOfflineDataStore, 
             return;
         }
 
-        var current = await GetAvailableMonthsAsync(userId, cancellationToken);
-        var next = current
-            .Append(normalized)
-            .Where(month => !string.IsNullOrWhiteSpace(month))
-            .Distinct(StringComparer.Ordinal)
-            .OrderBy(month => month, StringComparer.Ordinal)
-            .ToArray();
-
-        await SaveAvailableMonthsAsync(userId, next, cancellationToken);
+        var owner = NormalizeUserId(userId);
+        if (owner.Length == 0) return;
+        var db = await GetConnectionAsync(cancellationToken);
+        await db.RunInTransactionAsync(connection =>
+        {
+            var id = BuildSnapshotId(owner, MonthsKind, GlobalScope);
+            var snapshot = connection.Find<SnapshotEntity>(id) ?? new SnapshotEntity
+            {
+                Id = id, UserId = owner, Kind = MonthsKind, ScopeKey = GlobalScope
+            };
+            var months = TryDeserialize<string[]>(snapshot.PayloadJson) ?? [];
+            if (months.Contains(normalized, StringComparer.Ordinal)) return;
+            snapshot.PayloadJson = JsonSerializer.Serialize(months.Append(normalized).Order(StringComparer.Ordinal), _jsonOptions);
+            snapshot.UpdatedAt = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture);
+            connection.InsertOrReplace(snapshot);
+        });
     }
 
     private void WriteExpense(SQLiteConnection db, string user, string month, ExpenseItem item)
