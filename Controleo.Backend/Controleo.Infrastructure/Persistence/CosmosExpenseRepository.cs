@@ -94,18 +94,30 @@ public sealed class CosmosExpenseRepository(CosmosContainerProvider p, ICatalogR
             .ToArray();
     }
 
-    public async Task<PagedExpenseResult> GetExpensesPageAsync(string userId, string mk, int pn, int ps, string? mt, string? pm, string? st, CancellationToken ct)
+    public async Task<PagedExpenseResult> GetExpensesPageAsync(string userId, string mk, int pn, int ps, string? mt, string? pm, string? st, CancellationToken ct, bool fuzzy = false)
     {
         await EnsureRecurringAsync(userId, mk, ct);
         var where = " FROM c WHERE c.monthKey = @mk AND c.userId = @uid";
         if (!string.IsNullOrWhiteSpace(mt)) where += " AND STRINGEQUALS(TRIM(c.movementType), @mt, true)";
         if (!string.IsNullOrWhiteSpace(pm)) where += " AND STRINGEQUALS(TRIM(c.paymentMethod), @pm, true)";
-        if (!string.IsNullOrWhiteSpace(st)) where += " AND CONTAINS(c.description, @st, true)";
+        if (!fuzzy && !string.IsNullOrWhiteSpace(st)) where += " AND CONTAINS(c.description, @st, true)";
         QueryDefinition Query(string select, string suffix = "") => new QueryDefinition(select + where + suffix)
             .WithParameter("@mk", mk).WithParameter("@uid", userId)
             .WithParameter("@mt", mt?.Trim()).WithParameter("@pm", pm?.Trim()).WithParameter("@st", st?.Trim());
 
         var partition = new PartitionKey(mk);
+        if (fuzzy && !string.IsNullOrWhiteSpace(st))
+        {
+            var documents = await CosmosHelper.QueryAsync<ExpenseDocument>(p.Expenses, Query("SELECT *"), ct, partition);
+            var search = new ExpenseSearch(st);
+            var matches = documents.Select(MapExpense).OfType<ExpenseItem>().Where(search.Matches)
+                .OrderByDescending(e => e.Date).ThenByDescending(e => e.UpdatedAt).ThenBy(e => e.Id, StringComparer.Ordinal).ToArray();
+            var last = Math.Max(1, (int)Math.Ceiling(matches.Length / (double)ps));
+            var number = Math.Clamp(pn, 1, last);
+            return new PagedExpenseResult(matches.Skip((number - 1) * ps).Take(ps).ToArray(), number, ps,
+                matches.Length, matches.Sum(e => e.Amount), last, number > 1, number < last);
+        }
+
         var days = await CosmosHelper.QueryAsync<DayTotals>(p.Expenses,
             Query("SELECT c.date, COUNT(1) AS records, SUM(c.amount) AS amount", " GROUP BY c.date"), ct, partition);
         var count = days.Sum(d => d.Records);

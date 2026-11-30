@@ -34,9 +34,11 @@ public partial class LoginPage : ContentPage
     private async Task EnterAppAsync()
     {
         var app = (App)Application.Current!;
-        await app.WarmUpCatalogVisualsAsync();
         if (await _authService.IsAuthenticatedAsync())
+        {
             app.ShowMainApp();
+            _ = app.WarmUpCatalogVisualsAsync();
+        }
         else
             SetBusy(false, "Inicia sesión de nuevo. Tus cambios pendientes siguen guardados.");
     }

@@ -117,17 +117,15 @@ public partial class DashboardPage : ContentPage
         try
         {
             var catalogTask = _apiClient.GetCatalogsAsync(CancellationToken.None);
-            var categoryTask = _apiClient.GetDashboardByCategoryAsync(_monthContext.SelectedMonthKey, CancellationToken.None);
-            var paymentTask = _apiClient.GetDashboardByPaymentMethodAsync(_monthContext.SelectedMonthKey, CancellationToken.None);
-
-            await Task.WhenAll(catalogTask, categoryTask, paymentTask);
+            var summaryTask = _apiClient.GetDashboardSummaryAsync(_monthContext.SelectedMonthKey, CancellationToken.None);
+            await Task.WhenAll(catalogTask, summaryTask);
 
             var catalog = catalogTask.Result;
             _colorService.SetConfigs(catalog.MovementTypeConfigs);
             SyncPaymentIcons(catalog);
 
-            _categoryData = categoryTask.Result;
-            _paymentMethodData = paymentTask.Result;
+            _categoryData = summaryTask.Result.Categories;
+            _paymentMethodData = summaryTask.Result.Payments;
 
             RenderBudgetSummary(_categoryData);
             ApplyModePresentation();

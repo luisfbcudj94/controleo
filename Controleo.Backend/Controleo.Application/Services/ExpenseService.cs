@@ -15,7 +15,7 @@ public sealed class ExpenseService(IExpenseRepository expenseRepo, ICatalogRepos
         return await expenseRepo.SaveAsync(userId, r.Description, r.Amount, r.Date, r.MovementType, r.PaymentMethod, isCredit, installments, r.ClientMutationId, ct);
     }
     public Task<IReadOnlyList<ExpenseItem>> GetExpensesAsync(string userId, string mk, CancellationToken ct) => expenseRepo.GetExpensesAsync(userId, mk, ct);
-    public Task<PagedExpenseResult> GetExpensesPageAsync(string userId, string mk, int pn, int ps, string? mt, string? pm, string? st, CancellationToken ct) => expenseRepo.GetExpensesPageAsync(userId, mk, pn, ps, mt, pm, st, ct);
+    public Task<PagedExpenseResult> GetExpensesPageAsync(string userId, string mk, int pn, int ps, string? mt, string? pm, string? st, CancellationToken ct, bool fuzzy = false) => expenseRepo.GetExpensesPageAsync(userId, mk, pn, ps, mt, pm, st, ct, fuzzy);
     public Task<IReadOnlyList<string>> GetAvailableMonthsAsync(string userId, CancellationToken ct) => expenseRepo.GetAvailableMonthKeysAsync(userId, ct);
     public async Task<OperationResult> UpdateExpenseAsync(string userId, string id, ExpenseEntryRequest r, CancellationToken ct)
     {

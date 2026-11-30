@@ -109,6 +109,8 @@ jobs:
           $env:CONTROLEO_EMULATOR_KEY = [Convert]::ToBase64String($bytes)
           Start-CosmosDbEmulator -Key $env:CONTROLEO_EMULATOR_KEY -NoUI -PartitionCount 25 -DefaultPartitionCount 1
           dotnet test Controleo.Tests/Controleo.Tests.csproj --configuration Release --filter "Category=Cosmos"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-Content $env:GITHUB_STEP_SUMMARY
 
   required:
     name: Required checks

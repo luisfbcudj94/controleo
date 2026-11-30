@@ -184,7 +184,7 @@ public sealed class ExpenseApiFunctions
         var pm = q.TryGetValue("paymentMethod", out var pmr) ? pmr : null;
         var st = q.TryGetValue("searchTerm", out var str) ? str : null;
 
-        return await FunctionHelpers.JsonAsync(req, HttpStatusCode.OK, await _expenseService.GetExpensesPageAsync(user!.UserId, mk, pn, ps, mt, pm, st, ct), ct);
+        return await FunctionHelpers.JsonAsync(req, HttpStatusCode.OK, await _expenseService.GetExpensesPageAsync(user!.UserId, mk, pn, ps, mt, pm, st, ct, q.TryGetValue("searchMode", out var mode) && mode == "fuzzy"), ct);
     }
 
     [Function("GetExpenseMonths")]
